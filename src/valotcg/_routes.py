@@ -4,14 +4,29 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import quote
 
 from pydantic import BaseModel
 
 from . import models
-from .types import Condition, Direction, Include, Kind, Language, Period, Product, Source, Variant
+from .types import (
+    BatchInclude,
+    Condition,
+    Country,
+    Direction,
+    Grader,
+    HistoryGrader,
+    Include,
+    Kind,
+    Label,
+    Language,
+    Period,
+    Product,
+    Source,
+    Variant,
+)
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -75,6 +90,8 @@ def cards_search(
     edition_id: int | None = None,
     language: Language | None = None,
     rarity: str | None = None,
+    cardmarket_product_id: int | None = None,
+    tcgplayer_product_id: int | None = None,
     cursor: str | None = None,
     page_size: int | None = None,
 ) -> Route[models.PageCardSummary]:
@@ -84,6 +101,8 @@ def cards_search(
         edition_id=edition_id,
         language=language,
         rarity=rarity,
+        cardmarket_product_id=cardmarket_product_id,
+        tcgplayer_product_id=tcgplayer_product_id,
         cursor=cursor,
         page_size=page_size,
     )
@@ -100,7 +119,7 @@ def cards_prices(card_id: int, *, include: str | Sequence[Include] | None = None
 
 
 def cards_batch(
-    ids: Sequence[int | str], *, include: Sequence[Include] | None = None
+    ids: Sequence[int | str], *, include: Sequence[BatchInclude] | None = None
 ) -> Route[models.BatchResponse]:
     body: dict[str, Any] = {"ids": list(ids)}
     if include:
@@ -127,6 +146,66 @@ def cards_price_history(
         **{"from": from_},
     )
     return Route("GET", f"/data/v1/cards/{int(card_id)}/price-history", models.CardPriceHistory, params)
+
+
+def cards_graded_history(
+    card_id: int,
+    *,
+    grader: HistoryGrader,
+    grade: float,
+    label: Label | None = None,
+    variant: Literal["default", "first_edition"] | None = None,
+    from_: date | str | None = None,
+    to: date | str | None = None,
+) -> Route[models.GradedPriceHistory]:
+    params = _params(grader=grader, grade=grade, label=label, variant=variant, to=to, **{"from": from_})
+    return Route("GET", f"/data/v1/cards/{int(card_id)}/graded-history", models.GradedPriceHistory, params)
+
+
+def cards_listings(card_id: int) -> Route[models.CardListings]:
+    return Route("GET", f"/data/v1/cards/{int(card_id)}/listings", models.CardListings)
+
+
+def cards_sales(
+    card_id: int,
+    *,
+    graded: bool | None = None,
+    grader: Grader | None = None,
+    grade: float | None = None,
+    country: Country | None = None,
+    days: int | None = None,
+    cursor: str | None = None,
+) -> Route[models.CardSales]:
+    params = _params(graded=graded, grader=grader, grade=grade, country=country, days=days, cursor=cursor)
+    return Route("GET", f"/data/v1/cards/{int(card_id)}/sales", models.CardSales, params)
+
+
+def cards_resolve(
+    items: Sequence[models.ResolveItem | dict[str, Any]], *, game: str | None = None
+) -> Route[models.ResolveResponse]:
+    body: dict[str, Any] = {
+        "items": [
+            item.model_dump(mode="json", exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+            for item in items
+        ]
+    }
+    if game is not None:
+        body["game"] = game
+    return Route("POST", "/data/v1/cards/resolve", models.ResolveResponse, json=body)
+
+
+def cards_changes(
+    game: str, *, updated_after: datetime | str, cursor: str | None = None, page_size: int | None = None
+) -> Route[models.CardChanges]:
+    params = _params(game=game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+    return Route("GET", "/data/v1/cards/changes", models.CardChanges, params)
+
+
+def sealed_changes(
+    game: str, *, updated_after: datetime | str, cursor: str | None = None, page_size: int | None = None
+) -> Route[models.SealedChanges]:
+    params = _params(game=game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+    return Route("GET", "/data/v1/sealed/changes", models.SealedChanges, params)
 
 
 def sealed_search(

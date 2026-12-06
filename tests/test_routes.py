@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 import httpx
@@ -214,6 +214,107 @@ ROUTES: list[tuple[str, Any, str, str, dict[str, str], Any, type]] = [
         models.EditionOverview,
     ),
     (
+        "cards.search by marketplace id",
+        lambda c: c.cards.search("pokemon", cardmarket_product_id=733794, tcgplayer_product_id=517045),
+        "GET",
+        "/data/v1/cards",
+        {"game": "pokemon", "cardmarket_product_id": "733794", "tcgplayer_product_id": "517045"},
+        None,
+        models.PageCardSummary,
+    ),
+    (
+        "cards.batch with listings",
+        lambda c: c.cards.batch([1], include=["listings"]),
+        "POST",
+        "/data/v1/cards/batch",
+        {},
+        {"ids": [1], "include": ["listings"]},
+        models.BatchResponse,
+    ),
+    (
+        "cards.graded_history",
+        lambda c: c.cards.graded_history(
+            42,
+            grader="psa",
+            grade=9.5,
+            label="gold",
+            variant="first_edition",
+            from_=date(2026, 1, 1),
+            to="2026-06-30",
+        ),
+        "GET",
+        "/data/v1/cards/42/graded-history",
+        {
+            "grader": "psa",
+            "grade": "9.5",
+            "label": "gold",
+            "variant": "first_edition",
+            "from": "2026-01-01",
+            "to": "2026-06-30",
+        },
+        None,
+        models.GradedPriceHistory,
+    ),
+    (
+        "cards.listings",
+        lambda c: c.cards.listings(42),
+        "GET",
+        "/data/v1/cards/42/listings",
+        {},
+        None,
+        models.CardListings,
+    ),
+    (
+        "cards.sales",
+        lambda c: c.cards.sales(42, graded=True, grader="psa", grade=10, country="FR", days=30, cursor="s1"),
+        "GET",
+        "/data/v1/cards/42/sales",
+        {"graded": "true", "grader": "psa", "grade": "10", "country": "FR", "days": "30", "cursor": "s1"},
+        None,
+        models.CardSales,
+    ),
+    (
+        "cards.resolve",
+        lambda c: c.cards.resolve(
+            [
+                {"query": "dracaufeu ex 199 151", "language": "fr"},
+                models.ResolveItem(cardmarket_product_id=733794),
+            ],
+            game="pokemon",
+        ),
+        "POST",
+        "/data/v1/cards/resolve",
+        {},
+        {
+            "items": [{"query": "dracaufeu ex 199 151", "language": "fr"}, {"cardmarket_product_id": 733794}],
+            "game": "pokemon",
+        },
+        models.ResolveResponse,
+    ),
+    (
+        "cards.changes",
+        lambda c: c.cards.changes(
+            "pokemon",
+            updated_after=datetime(2026, 12, 6, 8, 55, tzinfo=timezone.utc),
+            cursor="k1",
+            page_size=100,
+        ),
+        "GET",
+        "/data/v1/cards/changes",
+        {"game": "pokemon", "updated_after": "2026-12-06T08:55:00+00:00", "cursor": "k1", "page_size": "100"},
+        None,
+        models.CardChanges,
+    ),
+    (
+        "sealed.changes",
+        lambda c: c.sealed.changes("pokemon", updated_after="2026-12-06T08:55:00Z"),
+        "GET",
+        "/data/v1/sealed/changes",
+        {"game": "pokemon", "updated_after": "2026-12-06T08:55:00Z"},
+        None,
+        models.SealedChanges,
+    ),
+    (
         "usage",
         lambda c: c.usage(product="vision"),
         "GET",
@@ -229,7 +330,7 @@ IDS = [route[0] for route in ROUTES]
 
 def test_every_openapi_operation_is_covered() -> None:
     documented = {(m.upper(), p) for p, ops in SPEC["paths"].items() for m in ops if m in ("get", "post")}
-    assert len(documented) == 20
+    assert len(documented) == 26
     covered = set()
     for _name, _call, method, path, *_ in ROUTES:
         candidates = [

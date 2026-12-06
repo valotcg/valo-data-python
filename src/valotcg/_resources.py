@@ -3,28 +3,38 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator, Sequence
-from datetime import date
-from typing import TYPE_CHECKING, Literal
+from datetime import date, datetime
+from typing import TYPE_CHECKING, Any, Literal
 
 from . import _routes
 from ._pagination import apaginate, paginate
 from ._response import Response
 from .models import (
     BatchResponse,
+    CardChange,
+    CardChanges,
     CardDetail,
+    CardListings,
     CardPriceHistory,
     CardPrices,
+    CardSale,
+    CardSales,
     CardSummary,
     CompareResponse,
     EditionOverview,
     EditionSummary,
     GameRarities,
     GamesResponse,
+    GradedPriceHistory,
     IdentifyResponse,
     PageCardSummary,
     PageEditionSummary,
     PageSealedSummary,
     PriceSummary,
+    ResolveItem,
+    ResolveResponse,
+    SealedChange,
+    SealedChanges,
     SealedDetail,
     SealedPriceHistory,
     SealedPrices,
@@ -32,7 +42,21 @@ from .models import (
     TopMovers,
     TopPriced,
 )
-from .types import Condition, Direction, Include, Kind, Language, Period, Source, Variant
+from .types import (
+    BatchInclude,
+    Condition,
+    Country,
+    Direction,
+    Grader,
+    HistoryGrader,
+    Include,
+    Kind,
+    Label,
+    Language,
+    Period,
+    Source,
+    Variant,
+)
 
 if TYPE_CHECKING:
     from ._client import AsyncValoData, ValoData
@@ -100,10 +124,15 @@ class Cards(_Resource):
         edition_id: int | None = None,
         language: Language | None = None,
         rarity: str | None = None,
+        cardmarket_product_id: int | None = None,
+        tcgplayer_product_id: int | None = None,
         cursor: str | None = None,
         page_size: int | None = None,
     ) -> Response[PageCardSummary]:
-        """`GET /data/v1/cards`: one page of cards (`page_size` 1-100, default 50)."""
+        """`GET /data/v1/cards`: one page of cards (`page_size` 1-100, default 50).
+
+        `cardmarket_product_id` and `tcgplayer_product_id` find the cards of a marketplace id (Growth+).
+        """
         return self._client._request(
             _routes.cards_search(
                 game,
@@ -111,6 +140,8 @@ class Cards(_Resource):
                 edition_id=edition_id,
                 language=language,
                 rarity=rarity,
+                cardmarket_product_id=cardmarket_product_id,
+                tcgplayer_product_id=tcgplayer_product_id,
                 cursor=cursor,
                 page_size=page_size,
             )
@@ -125,9 +156,12 @@ class Cards(_Resource):
         return self._client._request(_routes.cards_prices(card_id, include=include))
 
     def batch(
-        self, ids: Sequence[int | str], *, include: Sequence[Include] | None = None
+        self, ids: Sequence[int | str], *, include: Sequence[BatchInclude] | None = None
     ) -> Response[BatchResponse]:
-        """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`."""
+        """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`.
+
+        `include`: `graded`, `population`, `listings` (+1 credit per card each).
+        """
         return self._client._request(_routes.cards_batch(ids, include=include))
 
     def price_history(
@@ -174,6 +208,96 @@ class Cards(_Resource):
             rarity=rarity,
             page_size=page_size,
         )
+
+    def graded_history(
+        self,
+        card_id: int,
+        *,
+        grader: HistoryGrader,
+        grade: float,
+        label: Label | None = None,
+        variant: Literal["default", "first_edition"] | None = None,
+        from_: date | str | None = None,
+        to: date | str | None = None,
+    ) -> Response[GradedPriceHistory]:
+        """`GET /data/v1/cards/{card_id}/graded-history`: daily sold prices of a grader and grade.
+
+        3 credits, Starter plan and above. `from_` maps to `from`.
+        """
+        return self._client._request(
+            _routes.cards_graded_history(
+                card_id, grader=grader, grade=grade, label=label, variant=variant, from_=from_, to=to
+            )
+        )
+
+    def listings(self, card_id: int) -> Response[CardListings]:
+        """`GET /data/v1/cards/{card_id}/listings`: listing prices on eBay and Vinted (1 credit)."""
+        return self._client._request(_routes.cards_listings(card_id))
+
+    def sales(
+        self,
+        card_id: int,
+        *,
+        graded: bool | None = None,
+        grader: Grader | None = None,
+        grade: float | None = None,
+        country: Country | None = None,
+        days: int | None = None,
+        cursor: str | None = None,
+    ) -> Response[CardSales]:
+        """`GET /data/v1/cards/{card_id}/sales`: a page of individual eBay sales (5 credits, Scale)."""
+        return self._client._request(
+            _routes.cards_sales(
+                card_id, graded=graded, grader=grader, grade=grade, country=country, days=days, cursor=cursor
+            )
+        )
+
+    def iter_sales(
+        self,
+        card_id: int,
+        *,
+        graded: bool | None = None,
+        grader: Grader | None = None,
+        grade: float | None = None,
+        country: Country | None = None,
+        days: int | None = None,
+    ) -> Iterator[CardSale]:
+        """Iterate over every sale of `sales`, page after page (5 credits per page)."""
+        return paginate(
+            self.sales, card_id, graded=graded, grader=grader, grade=grade, country=country, days=days
+        )
+
+    def resolve(
+        self, items: Sequence[ResolveItem | dict[str, Any]], *, game: str | None = None
+    ) -> Response[ResolveResponse]:
+        """`POST /data/v1/cards/resolve`: up to 100 names or marketplace ids to cards (1 credit each).
+
+        Each item carries `query` (Starter plan and above), `cardmarket_product_id` or `tcgplayer_product_id`
+        (Growth plan and above), and optionally `game` and `language`.
+        """
+        return self._client._request(_routes.cards_resolve(items, game=game))
+
+    def changes(
+        self,
+        game: str,
+        *,
+        updated_after: datetime | str,
+        cursor: str | None = None,
+        page_size: int | None = None,
+    ) -> Response[CardChanges]:
+        """`GET /data/v1/cards/changes`: cards priced anew since `updated_after` (1 credit per card, Scale).
+
+        Pass the `as_of` of your previous synchronisation as `updated_after`.
+        """
+        return self._client._request(
+            _routes.cards_changes(game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+        )
+
+    def iter_changes(
+        self, game: str, *, updated_after: datetime | str, page_size: int | None = None
+    ) -> Iterator[CardChange]:
+        """Iterate over every changed card of `changes`; removals are on each page's `removed`."""
+        return paginate(self.changes, game, updated_after=updated_after, page_size=page_size)
 
 
 class Sealed(_Resource):
@@ -245,6 +369,28 @@ class Sealed(_Resource):
             page_size=page_size,
         )
 
+    def changes(
+        self,
+        game: str,
+        *,
+        updated_after: datetime | str,
+        cursor: str | None = None,
+        page_size: int | None = None,
+    ) -> Response[SealedChanges]:
+        """`GET /data/v1/sealed/changes`: products priced anew since `updated_after` (1 credit each, Scale).
+
+        Pass the `as_of` of your previous synchronisation as `updated_after`.
+        """
+        return self._client._request(
+            _routes.sealed_changes(game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+        )
+
+    def iter_changes(
+        self, game: str, *, updated_after: datetime | str, page_size: int | None = None
+    ) -> Iterator[SealedChange]:
+        """Iterate over every changed product of `changes`; removals are on each page's `removed`."""
+        return paginate(self.changes, game, updated_after=updated_after, page_size=page_size)
+
 
 class Analysis(_Resource):
     """Identification and price analysis."""
@@ -258,7 +404,7 @@ class Analysis(_Resource):
     def card_summary(
         self, card_id: int, *, include: str | Sequence[Include] | None = None
     ) -> Response[PriceSummary]:
-        """`GET /data/v1/analysis/cards/{card_id}/summary`: recommended price, changes and coverage."""
+        """`GET /data/v1/analysis/cards/{card_id}/summary`: ValoTCG price per variant, changes, quotes."""
         return self._client._request(_routes.analysis_card_summary(card_id, include=include))
 
     def sealed_summary(self, sealed_id: int) -> Response[PriceSummary]:
@@ -374,10 +520,15 @@ class AsyncCards(_AsyncResource):
         edition_id: int | None = None,
         language: Language | None = None,
         rarity: str | None = None,
+        cardmarket_product_id: int | None = None,
+        tcgplayer_product_id: int | None = None,
         cursor: str | None = None,
         page_size: int | None = None,
     ) -> Response[PageCardSummary]:
-        """`GET /data/v1/cards`: one page of cards (`page_size` 1-100, default 50)."""
+        """`GET /data/v1/cards`: one page of cards (`page_size` 1-100, default 50).
+
+        `cardmarket_product_id` and `tcgplayer_product_id` find the cards of a marketplace id (Growth+).
+        """
         return await self._client._request(
             _routes.cards_search(
                 game,
@@ -385,6 +536,8 @@ class AsyncCards(_AsyncResource):
                 edition_id=edition_id,
                 language=language,
                 rarity=rarity,
+                cardmarket_product_id=cardmarket_product_id,
+                tcgplayer_product_id=tcgplayer_product_id,
                 cursor=cursor,
                 page_size=page_size,
             )
@@ -401,9 +554,12 @@ class AsyncCards(_AsyncResource):
         return await self._client._request(_routes.cards_prices(card_id, include=include))
 
     async def batch(
-        self, ids: Sequence[int | str], *, include: Sequence[Include] | None = None
+        self, ids: Sequence[int | str], *, include: Sequence[BatchInclude] | None = None
     ) -> Response[BatchResponse]:
-        """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`."""
+        """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`.
+
+        `include`: `graded`, `population`, `listings` (+1 credit per card each).
+        """
         return await self._client._request(_routes.cards_batch(ids, include=include))
 
     async def price_history(
@@ -450,6 +606,96 @@ class AsyncCards(_AsyncResource):
             rarity=rarity,
             page_size=page_size,
         )
+
+    async def graded_history(
+        self,
+        card_id: int,
+        *,
+        grader: HistoryGrader,
+        grade: float,
+        label: Label | None = None,
+        variant: Literal["default", "first_edition"] | None = None,
+        from_: date | str | None = None,
+        to: date | str | None = None,
+    ) -> Response[GradedPriceHistory]:
+        """`GET /data/v1/cards/{card_id}/graded-history`: daily sold prices of a grader and grade.
+
+        3 credits, Starter plan and above. `from_` maps to `from`.
+        """
+        return await self._client._request(
+            _routes.cards_graded_history(
+                card_id, grader=grader, grade=grade, label=label, variant=variant, from_=from_, to=to
+            )
+        )
+
+    async def listings(self, card_id: int) -> Response[CardListings]:
+        """`GET /data/v1/cards/{card_id}/listings`: listing prices on eBay and Vinted (1 credit)."""
+        return await self._client._request(_routes.cards_listings(card_id))
+
+    async def sales(
+        self,
+        card_id: int,
+        *,
+        graded: bool | None = None,
+        grader: Grader | None = None,
+        grade: float | None = None,
+        country: Country | None = None,
+        days: int | None = None,
+        cursor: str | None = None,
+    ) -> Response[CardSales]:
+        """`GET /data/v1/cards/{card_id}/sales`: a page of individual eBay sales (5 credits, Scale)."""
+        return await self._client._request(
+            _routes.cards_sales(
+                card_id, graded=graded, grader=grader, grade=grade, country=country, days=days, cursor=cursor
+            )
+        )
+
+    def iter_sales(
+        self,
+        card_id: int,
+        *,
+        graded: bool | None = None,
+        grader: Grader | None = None,
+        grade: float | None = None,
+        country: Country | None = None,
+        days: int | None = None,
+    ) -> AsyncIterator[CardSale]:
+        """Iterate over every sale of `sales`, page after page (5 credits per page)."""
+        return apaginate(
+            self.sales, card_id, graded=graded, grader=grader, grade=grade, country=country, days=days
+        )
+
+    async def resolve(
+        self, items: Sequence[ResolveItem | dict[str, Any]], *, game: str | None = None
+    ) -> Response[ResolveResponse]:
+        """`POST /data/v1/cards/resolve`: up to 100 names or marketplace ids to cards (1 credit each).
+
+        Each item carries `query` (Starter plan and above), `cardmarket_product_id` or `tcgplayer_product_id`
+        (Growth plan and above), and optionally `game` and `language`.
+        """
+        return await self._client._request(_routes.cards_resolve(items, game=game))
+
+    async def changes(
+        self,
+        game: str,
+        *,
+        updated_after: datetime | str,
+        cursor: str | None = None,
+        page_size: int | None = None,
+    ) -> Response[CardChanges]:
+        """`GET /data/v1/cards/changes`: cards priced anew since `updated_after` (1 credit per card, Scale).
+
+        Pass the `as_of` of your previous synchronisation as `updated_after`.
+        """
+        return await self._client._request(
+            _routes.cards_changes(game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+        )
+
+    def iter_changes(
+        self, game: str, *, updated_after: datetime | str, page_size: int | None = None
+    ) -> AsyncIterator[CardChange]:
+        """Iterate over every changed card of `changes`; removals are on each page's `removed`."""
+        return apaginate(self.changes, game, updated_after=updated_after, page_size=page_size)
 
 
 class AsyncSealed(_AsyncResource):
@@ -521,6 +767,28 @@ class AsyncSealed(_AsyncResource):
             page_size=page_size,
         )
 
+    async def changes(
+        self,
+        game: str,
+        *,
+        updated_after: datetime | str,
+        cursor: str | None = None,
+        page_size: int | None = None,
+    ) -> Response[SealedChanges]:
+        """`GET /data/v1/sealed/changes`: products priced anew since `updated_after` (1 credit each, Scale).
+
+        Pass the `as_of` of your previous synchronisation as `updated_after`.
+        """
+        return await self._client._request(
+            _routes.sealed_changes(game, updated_after=updated_after, cursor=cursor, page_size=page_size)
+        )
+
+    def iter_changes(
+        self, game: str, *, updated_after: datetime | str, page_size: int | None = None
+    ) -> AsyncIterator[SealedChange]:
+        """Iterate over every changed product of `changes`; removals are on each page's `removed`."""
+        return apaginate(self.changes, game, updated_after=updated_after, page_size=page_size)
+
 
 class AsyncAnalysis(_AsyncResource):
     """Identification and price analysis."""
@@ -534,7 +802,7 @@ class AsyncAnalysis(_AsyncResource):
     async def card_summary(
         self, card_id: int, *, include: str | Sequence[Include] | None = None
     ) -> Response[PriceSummary]:
-        """`GET /data/v1/analysis/cards/{card_id}/summary`: recommended price, changes and coverage."""
+        """`GET /data/v1/analysis/cards/{card_id}/summary`: ValoTCG price per variant, changes, quotes."""
         return await self._client._request(_routes.analysis_card_summary(card_id, include=include))
 
     async def sealed_summary(self, sealed_id: int) -> Response[PriceSummary]:
