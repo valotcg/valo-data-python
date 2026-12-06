@@ -3,7 +3,7 @@
   "info": {
     "title": "Valo.Data API",
     "summary": "Trading card catalogue and market prices: Cardmarket, US market, eBay and GCC sales, eBay and Vinted listing prices, graded prices, populations.",
-    "description": "\nCatalogue and price data for trading card games (Pokémon, One Piece, Yu-Gi-Oh!, Magic, Lorcana and more):\nCardmarket and US market prices, eBay sold prices, Graded Card Center (GCC) sold auctions, eBay and Vinted listing\nprices, graded prices, PSA/PCA/CCC populations and price history.\n\n## Français\n\n**Authentification.** Chaque requête porte une clé API : `Authorization: Bearer vd_live_…`. Les clés se créent dans\nle [portail développeur](https://valotcg.com/developers/account) et ne sont affichées qu'une fois. `vd_test_` et\n`vd_live_` sont une étiquette choisie à la création pour séparer préproduction et production : mêmes données, mêmes\ncrédits, mêmes quotas. Une clé peut porter une date d'expiration (`401 api_key_expired`), une liste d'adresses IP ou\nde blocs CIDR autorisés (`403 ip_not_allowed`) et un plafond mensuel de crédits (`429 key_credit_cap_reached`). Le Sandbox\nsert les mêmes prix que les forfaits payants, sans les cotes gradées ni les populations. Les\nidentifiants et les liens Cardmarket et marché US (`cardmarket_product_id`, `tcgplayer_product_id`, `cardmarket_url`,\n`tcgplayer_url`) sont inclus à partir de Growth : ils valent `null` en Sandbox et en Starter.\n\n**Autres langues.** À partir de Growth, la fiche `GET /data/v1/cards/{card_id}` donne les versions de la même carte dans\nd'autres langues (`other_languages`), sans crédit supplémentaire. Une même langue peut revenir plusieurs fois quand\nl'illustration a été imprimée dans plusieurs éditions : `POST /data/v1/cards/batch` renvoie leur édition, leur numéro et\nleurs prix. `[]` quand aucune autre version n'est connue, `null` en Sandbox et en Starter. Tous les jeux ne sont pas couverts.\n\n**Crédits.** Chaque forfait inclut des crédits mensuels (barème ci-dessous). Les réponses en erreur ne sont jamais\nfacturées. Une fois les crédits épuisés, l'API répond `429 quota_exceeded` jusqu'au renouvellement (`resets_at`). Le Sandbox\nlit au plus 250 cartes et produits scellés distincts par mois, toutes routes confondues ; une fiche déjà lue\nreste disponible, une nouvelle au-delà répond `429 catalog_limit_reached`. Il envoie au plus 100 requêtes facturées\npar jour (UTC) : au-delà, `429 daily_limit_reached` jusqu'à minuit UTC (`resets_at`).\n\n**Débit.** Les requêtes sont limitées par organisation et par minute selon le forfait : `429 rate_limited`, à rejouer après\n`Retry-After` secondes.\n\n**Prix.** Chaque source garde sa devise native : `amount` n'est jamais converti. Un prix en USD (marché US) porte en\nplus `amount_eur`, au taux BCE `fx_rate` du jour `fx_rate_date`, arrondi au centime comme le prix recommandé ; ces\ntrois champs valent `null` pour un prix en EUR. `amount` vaut `null` (jamais `0`) quand `status` est `missing` ou\n`stale`. Une médiane eBay ou GCC est donnée dès 1 vente : `insufficient_sample` sous 3 ventes (une estimation),\n`available` à partir de 3. `observed_at` est la date d'observation par la source ; `computed_at` celle du dernier\ncalcul. Les ventes eBay sont collectées au mieux (`collection: best_effort`).\n\n**Variantes.** `variants` liste les impressions d'une carte cotées à part, chacune avec ses propres cotes (`variant`) et\nson historique (`/cards/{card_id}/price-history?variant=`) : `default` (impression principale), `foil` pour les jeux qui cotent la\nfinition à part (Magic, Lorcana, Riftbound, Dragon Ball Super…), et pour Pokémon `first_edition` (Édition 1 d'une carte\naussi imprimée en illimitée), `reverse` (reverse holo), `pokeball` et `masterball` (reverse motif Poké Ball et Master\nBall) sur les cartes imprimées dans ces versions. Cardmarket vend l'Édition 1 et les motifs sous le produit de la carte :\nleurs cotes Cardmarket globales sont `missing` (`reason: not_split_by_source`), le marché US les cote par produit ou\nimpression. eBay cote `default` et chaque version Pokémon à part : une vente dont le titre nomme l'Édition 1, la\nreverse, la Poké Ball ou la Master Ball d'une carte qui l'a compte pour cette variante, plus pour `default`. L'offre\nfrançaise Cardmarket reste sur `default`, sauf les offres Édition 1 des cartes françaises (`first_edition`,\n`market_language: fr`). Un produit scellé français a lui aussi son offre française Cardmarket (`metric: low`,\n`market_language: fr`). Une carte imprimée seulement en Édition 1 n'a que `default`, qui est cette impression.\n\n**Prix des annonces.** `GET /data/v1/cards/{card_id}/listings` (1 crédit) et `include=listings` sur\n`POST /data/v1/cards/batch` (+1 par carte), sur tous les forfaits, donnent les prix demandés des annonces d'une carte, en\nEUR, source par source : nombre d'annonces, prix le plus bas, médian et le plus haut. eBay (ebay.fr) compte les annonces\nactives (`scope: active`), hors frais de port, une enchère au prix de l'offre en cours ; Vinted (vinted.fr) les annonces\nvues sur les 30 derniers jours (`scope: seen_30_days`), lues par échantillon (`collection: sampled`) : `listing_count`\nn'est pas toute l'offre du site. Vinted écarte les annonces sous la moitié ou au-delà du triple du prix de référence de\nla carte, et ne donne un prix qu'à partir de deux vendeurs différents. Ce sont des prix demandés, jamais des ventes : ils n'entrent ni dans `prices[]`, ni\ndans le prix recommandé, ni dans les historiques ou les plus fortes variations. Une source sans annonce est `missing`\n(montants `null`) ; tous les jeux ne sont pas encore collectés.\n\n**Cotes gradées.** `include=graded` cote chaque société (`grader`), note et label CCC à part, sans jamais mélanger deux\nsociétés ; une carte Pokémon qui liste `first_edition` a aussi ses cotes Édition 1 (`variant: first_edition`).\n`/cards/{card_id}/graded-history` donne, jour par jour (UTC), la médiane en EUR des ventes eBay et GCC d'une société,\nd'une note, d'un label et d'une impression, avec `sales_by_source` (Starter+, 3 crédits).\n\n**Ventes une par une (Scale).** `GET /data/v1/cards/{card_id}/sales` (5 crédits par page de 50) liste les ventes eBay\nrattachées à la carte, la plus récente d'abord : jour, montant et devise (`amount_eur` pour l'USD), brute ou gradée,\nsociété, note, label CCC, impression, site eBay et pays. Filtres `graded`, `grader`, `grade`, `country`, `days` (90 par\ndéfaut, 365 au plus). Jamais le titre, le numéro ni le lien de l'annonce. Collecte au mieux (`collection: best_effort`) ;\nla société et la note sont lues dans l'annonce. Les autres forfaits reçoivent `403 plan_feature_unavailable`.\n\n**Recherche par ID marketplace et résolution (Growth+ pour les ID).** `GET /data/v1/cards?cardmarket_product_id=…` ou\n`?tcgplayer_product_id=…` (1 crédit, `game` facultatif) retrouve les cartes d'un produit Cardmarket ou marché US : un produit\nCardmarket peut couvrir plusieurs langues. `POST /data/v1/cards/resolve` résout jusqu'à 100 éléments (1 crédit chacun) :\nun texte libre (`query`, dès Starter) ou un ID (`cardmarket_product_id`, `tcgplayer_product_id`, dès Growth). Chaque élément répond\n`matched` (avec `card`), `ambiguous` (choisir parmi `candidates`), `not_found` ou `error` (remboursé), avec `confidence`\nde 0 à 1.\n\n**Synchro incrémentale (Scale).** `GET /data/v1/cards/changes` et `GET /data/v1/sealed/changes` (`game`,\n`updated_after`) renvoient les cartes et scellés dont un prix renvoyé par l'API a changé après `updated_after`, du plus\nancien changement au plus récent, avec leurs cotes actuelles (1 crédit par élément, au moins 1 par appel). La première page\nliste aussi les éléments supprimés ou fusionnés (`removed`, `replaced_by`). Lisez toutes les pages, puis repassez `as_of`\nen `updated_after` : `as_of` a 5 minutes de retard, un changement peut revenir deux fois, jamais zéro. Une nouvelle date\nd'observation au même prix n'est pas un changement, ni un prix qui devient `stale` en vieillissant. `updated_after`\nremonte au plus `historyDays` du forfait.\n\n**Analyses.** Les routes `/data/v1/analysis/*` répondent prêt à afficher : identification d'une carte à partir d'un texte libre, prix recommandé, fiabilité et variations sur 7, 30 et 90 jours, plus fortes hausses et baisses, comparaison, synthèse d'une édition. `valotcg_price` est le prix qu'affiche l'app ValoTCG, toujours en EUR : le marché US y est converti au dernier taux BCE (`fx_rate`), alors que `prices[]` garde la devise native. Son `based_on` nomme le relevé dont il est tiré (`source`, `metric`, `variant`, `market_language`, `window_days`), son `status` vaut `available`, `stale` ou `missing`, et `valotcg_price_variants[]` donne ce même prix pour chaque version de la carte. `recommended` et `reliability` portent la même sélection sous leur ancienne forme : dépréciés, toujours servis.\n\n**Pagination.** Les listes renvoient `next_cursor` ; passez-le en `cursor` pour la page suivante (`page_size` ≤ 100).\n\n**Attribution.** Une seule mention « Données : [ValoTCG](https://valotcg.com) » dans votre produit (pied de page,\npage « À propos » ou crédits) lorsqu'il montre les données à ses utilisateurs ; aucune pour un usage interne. Voir les\n[conditions de l'API](https://valotcg.com/developers/terms) ; badges « Prices by ValoTCG » et extraits HTML, Markdown\net React sur la [page attribution](https://valotcg.com/fr/developers/attribution).\n\n## English\n\n**Authentication.** Every request carries an API key: `Authorization: Bearer vd_live_…`. Keys are created in the\n[developer portal](https://valotcg.com/developers/account) and shown once. `vd_test_` and `vd_live_` are a label\nchosen at creation to separate staging from production: same data, same credits, same quotas. A key may carry an\nexpiry date (`401 api_key_expired`), a list of allowed IP addresses or CIDR blocks (`403 ip_not_allowed`) and a\nmonthly credit cap (`429 key_credit_cap_reached`). The Sandbox serves the same prices as paid plans, without graded prices\nand populations. Cardmarket and US market ids and links\n(`cardmarket_product_id`, `tcgplayer_product_id`, `cardmarket_url`, `tcgplayer_url`) are included from Growth up:\nthey are `null` on Sandbox and Starter.\n\n**Other languages.** From Growth up, the sheet `GET /data/v1/cards/{card_id}` lists the versions of the same card in\nother languages (`other_languages`), at no extra credit. One language can appear several times when the artwork was\nprinted in several sets: `POST /data/v1/cards/batch` returns their edition, number and prices. `[]` when no other version\nis known, `null` on Sandbox and Starter. Not every game is covered.\n\n**Credits.** Each plan includes monthly credits (scale below). Error responses are never billed. Once credits are\nexhausted, the API answers `429 quota_exceeded` until renewal (`resets_at`). The Sandbox reads at most 250\ndistinct cards and sealed products per month across all routes; an item already read stays available, a new one\nbeyond the cap answers `429 catalog_limit_reached`. It sends at most 100 billed requests per day (UTC): beyond that,\n`429 daily_limit_reached` until UTC midnight (`resets_at`).\n\n**Throughput.** Requests are limited per organization and per minute depending on the plan: `429 rate_limited`, retry after\n`Retry-After` seconds.\n\n**Prices.** Each source keeps its native currency: `amount` is never converted. A USD price (US market) also carries\n`amount_eur`, at the ECB rate `fx_rate` of day `fx_rate_date`, rounded to the cent like the recommended price; these\nthree fields are `null` for a EUR price. `amount` is `null` (never `0`) when `status` is `missing` or `stale`. An eBay\nor GCC median is given from 1 sale: `insufficient_sample` under 3 sales (an estimate), `available` from 3.\n`observed_at` is the day the source observed the price; `computed_at` the last recompute. eBay sales are collected on\na best effort basis (`collection: best_effort`).\n\n**Variants.** `variants` lists the prints of a card priced apart, each with its own quotes (`variant`) and history\n(`/cards/{card_id}/price-history?variant=`): `default` (main print), `foil` for games pricing the finish apart (Magic, Lorcana,\nRiftbound, Dragon Ball Super…), and for Pokémon `first_edition` (1st Edition of a card also printed unlimited), `reverse`\n(reverse holo), `pokeball` and `masterball` (Poké Ball and Master Ball reverse patterns) on cards printed in them.\nCardmarket sells the 1st Edition and the patterns under the card's own product: their global Cardmarket quotes are\n`missing` (`reason: not_split_by_source`), the US market quotes each pattern product and 1st Edition printing. eBay quotes\n`default` and each Pokémon print apart: a sale whose title names the 1st Edition, reverse, Poké Ball or Master Ball of a\ncard printed in it counts for that variant, no longer for `default`. The French Cardmarket offer stays on `default`,\nexcept the 1st Edition offers of French cards (`first_edition`, `market_language: fr`). A French sealed product has its\nFrench Cardmarket offer too (`metric: low`, `market_language: fr`). A card printed only in 1st\nEdition lists `default` alone, which is that print.\n\n**Listing prices.** `GET /data/v1/cards/{card_id}/listings` (1 credit) and `include=listings` on\n`POST /data/v1/cards/batch` (+1 per card), on every plan, give the asking prices of a card's listings in EUR, source by\nsource: listing count, lowest, median and highest price. eBay (ebay.fr) counts the active listings (`scope: active`),\nwithout shipping, an auction at its current bid; Vinted (vinted.fr) the listings seen over the last 30 days\n(`scope: seen_30_days`), read by sampling (`collection: sampled`): `listing_count` is not the whole supply of the site.\nVinted drops the listings under half or over three times the card's reference price, and gives a price only from two\ndifferent sellers. These are asking prices, never sales: they enter neither `prices[]`, the recommended price, price histories nor top\nmovers. A source without a listing is `missing` (amounts `null`); not every game is collected yet.\n\n**Graded prices.** `include=graded` quotes each company (`grader`), grade and CCC label apart, never mixing two\ncompanies; a Pokémon card listing `first_edition` also gets its 1st Edition quotes (`variant: first_edition`).\n`/cards/{card_id}/graded-history` gives, per UTC day, the EUR median of the eBay and GCC sales of one company, grade,\nlabel and print, with `sales_by_source` (Starter+, 3 credits).\n\n**Individual sales (Scale).** `GET /data/v1/cards/{card_id}/sales` (5 credits per page of 50): the card's eBay sales,\nnewest first: day, amount, currency, raw or graded, company, grade, print, site, country. Never the listing itself.\n\n**Id lookup and resolution.** `GET /data/v1/cards?cardmarket_product_id=…` or `?tcgplayer_product_id=…` (Growth+).\n`POST /data/v1/cards/resolve`: up to 100 names (Starter+) or ids (Growth+), 1 credit each, each `matched`, `ambiguous`,\n`not_found` or `error` (refunded) with a `confidence`.\n\n**Incremental sync (Scale).** `GET /data/v1/cards/changes` and `/sealed/changes`: items whose prices changed after\n`updated_after`, with `removed` on the first page (1 credit per item). Read every page, then send `as_of` back as\n`updated_after`: a change may come twice, never zero times.\n\n**Analysis.** The `/data/v1/analysis/*` routes answer ready to display: card identification from free text, recommended price, reliability and 7, 30 and 90-day changes, top rises and falls, most valuable cards or sealed products, comparison, edition overview. `valotcg_price` is the price the ValoTCG app shows, always in EUR: the US market is converted at the latest ECB rate (`fx_rate`), while `prices[]` keeps each native currency. Its `based_on` names the observation it is taken from (`source`, `metric`, `variant`, `market_language`, `window_days`), its `status` is `available`, `stale` or `missing`, and `valotcg_price_variants[]` gives the same price for each print of the card. `recommended` and `reliability` carry the same selection in their earlier form: deprecated, still served.\n\n**Pagination.** Lists return `next_cursor`; send it back as `cursor` for the next page (`page_size` ≤ 100).\n\n**Attribution.** A single “Data: [ValoTCG](https://valotcg.com)” mention in your product (footer, “About” page or\ncredits) when it shows the data to its users; none for internal use. See the\n[API terms](https://valotcg.com/developers/terms); \"Prices by ValoTCG\" badges and HTML, Markdown and React snippets on\nthe [attribution page](https://valotcg.com/developers/attribution).\n\n## Credits · Crédits\n\n| Request · Requête | Credits |\n|---|---:|\n| `GET /data/v1/games`, `GET /data/v1/games/{game}/rarities`, `GET /developer/v1/usage`, any 4xx/5xx | 0 |\n| One read, one search page, one page of editions | 1 |\n| `POST /data/v1/cards/batch` (≤ 100 ids, raw prices) | 1 |\n| `include=graded` / `include=population` (Starter+) | +1 per card each, only when the card has data |\n| `GET /data/v1/cards/{card_id}/listings` | 1 |\n| `include=listings` on `POST /data/v1/cards/batch` | +1 per card |\n| `GET /data/v1/cards?cardmarket_product_id=…` or `?tcgplayer_product_id=…` (Growth+) | 1 |\n| `POST /data/v1/cards/resolve` (≤ 100 items; ids Growth+) | 1 per item |\n| `GET /data/v1/cards/{card_id}/sales` (Scale, page of 50) | 5 |\n| `GET /data/v1/cards/changes`, `GET /data/v1/sealed/changes` (Scale) | 1 per item returned, at least 1 |\n| One page of price history (bounded by the plan) | 3 |\n| `GET /data/v1/cards/{card_id}/graded-history` (Starter+, bounded by the plan) | 3 |\n| `GET /data/v1/analysis/identify`, `…/cards/{id}/summary`, `…/sealed/{id}/summary` | 1 (+1 per include) |\n| `POST /data/v1/analysis/compare` (≤ 10 ids) | 1 (+1 per card include) |\n| `GET /data/v1/analysis/top-movers`, `…/top-priced`, `…/editions/{id}/overview` | 3 |\n\n## Response headers · En-têtes de réponse\n\n`X-Request-Id`, `X-Credits-Used`, `X-Credits-Remaining`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`,\n`X-RateLimit-Reset` (Unix time).\n\n## Errors · Erreurs\n\n`{\"error\": {\"code\": \"card_not_found\", \"message\": \"…\", \"request_id\": \"req_…\", \"docs_url\": \"…\"}}`\n\n| Status | Codes |\n|---|---|\n| 401 | `invalid_api_key`, `api_key_expired` |\n| 403 | `insufficient_scope`, `subscription_inactive`, `plan_feature_unavailable`, `ip_not_allowed` |\n| 404 | `game_not_found`, `card_not_found`, `sealed_not_found`, `edition_not_found`, `not_found` |\n| 422 | `invalid_request`, `invalid_cursor`, `range_exceeds_plan` |\n| 429 | `rate_limited`, `quota_exceeded`, `key_credit_cap_reached`, `catalog_limit_reached`, `daily_limit_reached` |\n| 500 · 503 | `internal_error` (not billed), `quota_unavailable` |\n\n## Changelog · Journal des versions\n\n| Version | Date | Change · Changement |\n|---|---|---|\n| 1.8.0 | 2026-12-06 | New routes: eBay sales one by one, `GET /data/v1/cards/{card_id}/sales` (Scale, 5 credits per page); `POST /data/v1/cards/resolve` (1 credit per item, names Starter+, ids Growth+); price sync, `GET /data/v1/cards/changes` and `GET /data/v1/sealed/changes` (Scale, 1 credit per item). `GET /data/v1/cards` takes `cardmarket_product_id` or `tcgplayer_product_id` (Growth+). New fields: `printed_number` beside `number` on every card (the number printed on the card, without the catalogue suffix of One Piece `_p1`, `_r1` and Dragon Ball Super `_PR`, `_SPR`) and `product_language` beside `card_language` on every quote; `number` and `card_language` are unchanged. The OpenAPI document describes every schema, property, operation and parameter, lists the error codes (`x-extensible-enum`) and documents `resets_at` and `credits_remaining` on the quota errors. Additive. · Ventes eBay une par une, résolution en lot et synchro des prix modifiés ; recherche par ID marketplace. Champs `printed_number` (numéro imprimé, sans suffixe de catalogue) à côté de `number` et `product_language` à côté de `card_language` ; OpenAPI entièrement décrit, codes d'erreur listés. Ajouts seulement. |\n| 1.7.0 | 2026-12-06 | The ValoTCG price, traceable and per print: `valotcg_price` on the summaries, `POST /data/v1/analysis/compare`, top movers, top priced and edition overviews gives the price the app shows with its `status` (`available`, `stale`, `missing`), `confidence` and `based_on` (`source`, `metric`, `variant`, `market_language`, `window_days`, `sales_count`); `valotcg_price_variants[]` on the summaries and the comparison gives it for each print of the card (foil, reverse, 1st Edition, Poké Ball, Master Ball). `recommended` and `reliability` are deprecated and still served unchanged, with the same amount. `prices[]` adds the Cardmarket 30-day average (`source: cardmarket`, `metric: avg_30d`) for cards and sealed products, and every quote carries `flags`: `divergent` marks an eBay or US market quote more than 5 times above or below the Cardmarket reference of the same print. Additive, no extra credit. · Le prix ValoTCG, traçable et par version : `valotcg_price` sur les synthèses, `POST /data/v1/analysis/compare`, les plus fortes variations, les classements et les synthèses d'édition donne le prix qu'affiche l'app avec son `status` (`available`, `stale`, `missing`), sa `confidence` et son `based_on` (`source`, `metric`, `variant`, `market_language`, `window_days`, `sales_count`) ; `valotcg_price_variants[]` sur les synthèses et la comparaison le donne pour chaque version de la carte (foil, reverse, 1re édition, Poké Ball, Master Ball). `recommended` et `reliability` sont dépréciés et toujours servis à l'identique, au même montant. `prices[]` ajoute la moyenne Cardmarket sur 30 jours (`source: cardmarket`, `metric: avg_30d`) pour les cartes et les scellés, et chaque relevé porte `flags` : `divergent` signale un relevé eBay ou marché US plus de 5 fois au-dessus ou au-dessous de la référence Cardmarket de la même version. Ajouts seulement, sans crédit supplémentaire. |\n| 1.6.0 | 2026-12-04 | French sealed products: `prices[]` of `GET /data/v1/sealed/{sealed_id}/prices`, of sealed products in `POST /data/v1/cards/batch` and of `GET /data/v1/analysis/sealed/{sealed_id}/summary` now lists the cheapest French-language Cardmarket offer (`source: cardmarket`, `metric: low`, `market_language: fr`), as for French cards: `observed_at` is the day of the offer, `stale` after 35 days, `missing` while no French offer is collected. Every plan, no extra credit. Additive. · Scellés français : `prices[]` de `GET /data/v1/sealed/{sealed_id}/prices`, des scellés de `POST /data/v1/cards/batch` et de `GET /data/v1/analysis/sealed/{sealed_id}/summary` donne désormais l'offre Cardmarket la moins chère en français (`source: cardmarket`, `metric: low`, `market_language: fr`), comme pour les cartes françaises : `observed_at` est le jour du relevé, `stale` au-delà de 35 jours, `missing` tant qu'aucune offre française n'est relevée. Tous les forfaits, sans crédit supplémentaire. Ajout compatible. |\n| 1.5.1 | 2026-12-02 | Billing only: `include=graded` and `include=population` cost +1 credit per card only when the card has data, on every route and MCP tool. |\n| 1.5.0 | 2026-11-22 | Listing prices, a new source kept apart from sold prices: new route `GET /data/v1/cards/{card_id}/listings` (1 credit, every plan) and `include=listings` on `POST /data/v1/cards/batch` (+1 credit per card) give, per source, the asking prices of a card's listings in EUR: eBay listings active now (`scope: active`, with `auction_count` and `fixed_price_count`) and Vinted listings seen over the last 30 days (`scope: seen_30_days`, `collection: sampled`), each with `listing_count`, `min_amount`, `median_amount`, `max_amount`, `status` and `as_of`. They never enter `prices[]`, the recommended price, price histories or top movers. New MCP tool `get_card_listings`. Additive. · Prix des annonces, nouvelle source distincte des ventes : nouvelle route `GET /data/v1/cards/{card_id}/listings` (1 crédit, tous les forfaits) et `include=listings` sur `POST /data/v1/cards/batch` (+1 crédit par carte) donnent, par source, les prix demandés des annonces d'une carte en EUR : annonces eBay actives (`scope: active`, avec `auction_count` et `fixed_price_count`) et annonces Vinted vues sur les 30 derniers jours (`scope: seen_30_days`, `collection: sampled`), chacune avec `listing_count`, `min_amount`, `median_amount`, `max_amount`, `status` et `as_of`. Elles n'entrent jamais dans `prices[]`, le prix recommandé, les historiques ni les plus fortes variations. Nouvel outil MCP `get_card_listings`. Ajout compatible. |\n| 1.4.0 | 2026-11-22 | Population reports carry `variant` (`default`, `first_edition`, `reverse`, `pokeball`, `masterball`): Pokémon reverse holo and Poké Ball / Master Ball PSA populations are reported apart from the card's own print, never added to it. Additive. · Les populations portent `variant` (`default`, `first_edition`, `reverse`, `pokeball`, `masterball`) : les populations PSA des reverses et des versions Poké Ball / Master Ball Pokémon sont données à part de la carte, jamais ajoutées à sa population. Ajout compatible. |\n| 1.3.0 | 2026-11-17 | Graded quotes (`include=graded`): grades 8, 8.5, 9, 9.5 and 10, each half grade its own quote (a 9.5 never counts as a 9 or a 10); CCC 10 Gold Label and Black Label as `label: gold|black`, apart from the regular CCC 10; `sales_by_source` splits `sales_count` between `ebay` and `gcc` (Graded Card Center sold auctions). Sealed prices: new `gcc` source, the median of ungraded GCC sold auctions (30 days from 3 sales, else 90). Pokémon 1st Edition: new variant `first_edition` for cards also printed unlimited, in `variants`, `prices[]` (eBay sold median, US market, French Cardmarket offers of French cards; Cardmarket's global trend and low `missing`, `not_split_by_source`) and `/cards/{card_id}/price-history?variant=first_edition` (`ebay`, `us_market`, `cardmarket` with `market_language=fr`); graded quotes gain `variant` (`default` or `first_edition`), 1st Edition quotes listed apart. New route `GET /data/v1/cards/{card_id}/graded-history` (3 credits, Starter+): daily median of one grader, grade, label and print with `sales_by_source`. USD prices gain `amount_eur`, `fx_rate` and `fx_rate_date` (ECB rate, same conversion as the recommended price), `null` for EUR prices; `amount` and `currency` keep the native currency. **Change of meaning:** an eBay or GCC price and a graded quote now carry their `amount` from 1 sale, with `status: insufficient_sample` under 3 sales and `available` from 3, for every variant (a Pokémon reverse, Poké Ball or Master Ball price was `available` from 1 sale); `amount` is `null` only when `missing` or `stale`. A client that reads `amount` as reliable must check `status: available`. Otherwise additive: the grade 9 and 10 quotes keep their amounts and the default quotes and curves are unchanged; a client that only expects 9 and 10, the three former sources or the former variants must accept the new values. · Cotes gradées : notes 8, 8.5, 9, 9.5 et 10, chaque demi-note à part ; CCC 10 Gold Label et Black Label (`label`) à part du CCC 10 ; `sales_by_source` répartit les ventes entre `ebay` et `gcc`. Scellés : nouvelle source `gcc` (médiane des ventes aux enchères GCC non gradées). Pokémon Édition 1 : variante `first_edition` (cotes, historique, cotes gradées `variant`). Nouvelle route `graded-history` (3 crédits, Starter+). Prix en USD : `amount_eur`, `fx_rate` et `fx_rate_date` (taux BCE, même conversion que le prix recommandé). **Changement de sens :** une médiane eBay ou GCC et une cote gradée portent leur `amount` dès 1 vente, `insufficient_sample` sous 3 ventes et `available` à partir de 3, pour toutes les versions (une reverse, Poké Ball ou Master Ball était `available` dès 1 vente) ; `amount` ne vaut `null` que si `missing` ou `stale`. Un client qui lit `amount` comme fiable doit vérifier `status: available`. Le reste est compatible : les cotes 9 et 10 et les cotes et courbes `default` ne changent pas. |\n| 1.2.0 | 2026-11-13 | eBay sold medians of the Pokémon `reverse`, `pokeball` and `masterball` variants in `prices[]` and `/cards/{card_id}/price-history?source=ebay&variant=`. Additive; the `default` eBay median no longer counts the sales of those prints. · Médianes eBay des variantes Pokémon `reverse`, `pokeball` et `masterball` dans `prices[]` et l'historique `source=ebay&variant=`. Ajout compatible ; la médiane eBay `default` ne compte plus les ventes de ces versions. |\n| 1.1.0 | 2026-11-13 | Pokémon price variants `reverse`, `pokeball` and `masterball` in `variants`, `prices[].variant` and `/cards/{card_id}/price-history?variant=`. Additive: existing variants and quotes are unchanged. · Variantes de prix Pokémon `reverse`, `pokeball` et `masterball`. Ajout compatible : les variantes et cotes existantes ne changent pas. |\n",
+    "description": "\nCatalogue and price data for trading card games (Pokémon, One Piece, Yu-Gi-Oh!, Magic, Lorcana and more):\nCardmarket and US market prices, eBay sold prices, Graded Card Center (GCC) sold auctions, eBay and Vinted listing\nprices, graded prices, PSA/PCA/CCC populations and price history.\n\n## Français\n\n**Authentification.** Chaque requête porte une clé API : `Authorization: Bearer vd_live_…`. Les clés se créent dans\nle [portail développeur](https://valotcg.com/developers/account) et ne sont affichées qu'une fois. `vd_test_` et\n`vd_live_` sont une étiquette choisie à la création pour séparer préproduction et production : mêmes données, mêmes\ncrédits, mêmes quotas. Une clé peut porter une date d'expiration (`401 api_key_expired`), une liste d'adresses IP ou\nde blocs CIDR autorisés (`403 ip_not_allowed`) et un plafond mensuel de crédits (`429 key_credit_cap_reached`). Le Sandbox\nsert les mêmes prix que les forfaits payants, sans les cotes gradées ni les populations. Les\nidentifiants et les liens Cardmarket et marché US (`cardmarket_product_id`, `tcgplayer_product_id`, `cardmarket_url`,\n`tcgplayer_url`) sont inclus à partir de Growth : ils valent `null` en Sandbox et en Starter.\n\n**Autres langues.** À partir de Growth, la fiche `GET /data/v1/cards/{card_id}` donne les versions de la même carte dans\nd'autres langues (`other_languages`), sans crédit supplémentaire. Une même langue peut revenir plusieurs fois quand\nl'illustration a été imprimée dans plusieurs éditions : `POST /data/v1/cards/batch` renvoie leur édition, leur numéro et\nleurs prix. `[]` quand aucune autre version n'est connue, `null` en Sandbox et en Starter. Tous les jeux ne sont pas couverts.\n\n**Crédits.** Chaque forfait inclut des crédits mensuels (barème ci-dessous). Les réponses en erreur ne sont jamais\nfacturées. Une fois les crédits épuisés, l'API répond `429 quota_exceeded` jusqu'au renouvellement (`resets_at`). Le Sandbox\nlit au plus 250 cartes et produits scellés distincts par mois, toutes routes confondues ; une fiche déjà lue\nreste disponible, une nouvelle au-delà répond `429 catalog_limit_reached`. Il envoie au plus 100 requêtes facturées\npar jour (UTC) : au-delà, `429 daily_limit_reached` jusqu'à minuit UTC (`resets_at`).\n\n**Débit.** Les requêtes sont limitées par organisation et par minute selon le forfait : `429 rate_limited`, à rejouer après\n`Retry-After` secondes.\n\n**Prix.** Chaque source garde sa devise native : `amount` n'est jamais converti. Un prix en USD (marché US) porte en\nplus `amount_eur`, au taux BCE `fx_rate` du jour `fx_rate_date`, arrondi au centime comme le prix ValoTCG ; ces\ntrois champs valent `null` pour un prix en EUR. `amount` vaut `null` (jamais `0`) quand `status` est `missing` ou\n`stale`. Une médiane eBay ou GCC est donnée dès 1 vente : `insufficient_sample` sous 3 ventes (une estimation),\n`available` à partir de 3. `observed_at` est la date d'observation par la source ; `computed_at` celle du dernier\ncalcul. Les ventes eBay sont collectées au mieux (`collection: best_effort`).\n\n**Variantes.** `variants` liste les impressions d'une carte cotées à part, chacune avec ses propres cotes (`variant`) et\nson historique (`/cards/{card_id}/price-history?variant=`) : `default` (impression principale), `foil` pour les jeux qui cotent la\nfinition à part (Magic, Lorcana, Riftbound, Dragon Ball Super…), et pour Pokémon `first_edition` (Édition 1 d'une carte\naussi imprimée en illimitée), `reverse` (reverse holo), `pokeball` et `masterball` (reverse motif Poké Ball et Master\nBall) sur les cartes imprimées dans ces versions. Cardmarket vend l'Édition 1 et les motifs sous le produit de la carte :\nleurs cotes Cardmarket globales sont `missing` (`reason: not_split_by_source`), le marché US les cote par produit ou\nimpression. eBay cote `default` et chaque version Pokémon à part : une vente dont le titre nomme l'Édition 1, la\nreverse, la Poké Ball ou la Master Ball d'une carte qui l'a compte pour cette variante, plus pour `default`. L'offre\nfrançaise Cardmarket reste sur `default`, sauf les offres Édition 1 des cartes françaises (`first_edition`,\n`market_language: fr`). Un produit scellé français a lui aussi son offre française Cardmarket (`metric: low`,\n`market_language: fr`). Une carte imprimée seulement en Édition 1 n'a que `default`, qui est cette impression.\n\n**Prix des annonces.** `GET /data/v1/cards/{card_id}/listings` (1 crédit) et `include=listings` sur\n`POST /data/v1/cards/batch` (+1 par carte), sur tous les forfaits, donnent les prix demandés des annonces d'une carte, en\nEUR, source par source : nombre d'annonces, prix le plus bas, médian et le plus haut. eBay (ebay.fr) compte les annonces\nactives (`scope: active`), hors frais de port, une enchère au prix de l'offre en cours ; Vinted (vinted.fr) les annonces\nvues sur les 30 derniers jours (`scope: seen_30_days`), lues par échantillon (`collection: sampled`) : `listing_count`\nn'est pas toute l'offre du site. Vinted écarte les annonces sous la moitié ou au-delà du triple du prix de référence de\nla carte, et ne donne un prix qu'à partir de deux vendeurs différents. Ce sont des prix demandés, jamais des ventes : ils n'entrent ni dans `prices[]`, ni\ndans le prix ValoTCG, ni dans les historiques ou les plus fortes variations. Une source sans annonce est `missing`\n(montants `null`) ; tous les jeux ne sont pas encore collectés.\n\n**Cotes gradées.** `include=graded` cote chaque société (`grader`), note et label CCC à part, sans jamais mélanger deux\nsociétés ; une carte Pokémon qui liste `first_edition` a aussi ses cotes Édition 1 (`variant: first_edition`).\n`/cards/{card_id}/graded-history` donne, jour par jour (UTC), la médiane en EUR des ventes eBay et GCC d'une société,\nd'une note, d'un label et d'une impression, avec `sales_by_source` (Starter+, 3 crédits).\n\n**Ventes une par une (Scale).** `GET /data/v1/cards/{card_id}/sales` (5 crédits par page de 50) liste les ventes eBay\nrattachées à la carte, la plus récente d'abord : jour, montant et devise (`amount_eur` pour l'USD), brute ou gradée,\nsociété, note, label CCC, impression, site eBay et pays. Filtres `graded`, `grader`, `grade`, `country`, `days` (90 par\ndéfaut, 365 au plus). Jamais le titre, le numéro ni le lien de l'annonce. Collecte au mieux (`collection: best_effort`) ;\nla société et la note sont lues dans l'annonce. Les autres forfaits reçoivent `403 plan_feature_unavailable`.\n\n**Recherche par ID marketplace et résolution (Growth+ pour les ID).** `GET /data/v1/cards?cardmarket_product_id=…` ou\n`?tcgplayer_product_id=…` (1 crédit, `game` facultatif) retrouve les cartes d'un produit Cardmarket ou marché US : un produit\nCardmarket peut couvrir plusieurs langues. `POST /data/v1/cards/resolve` rapproche en lot jusqu'à 100 éléments (1 crédit\npar lot de 25 entamé), cartes ou scellés (`type` : `card` par défaut, `sealed` ou `any`), stock de boutique comme import de collection :\nun texte libre (`query`) ou les champs imprimés (`name`, `number`, `set`), dès Starter, ou un ID (`cardmarket_product_id`\navec `cardmarket_language_id` d'un export Cardmarket, `tcgplayer_product_id`), dès Growth. `row_key` revient tel quel,\n`variant` dit la version détenue. Chaque élément répond `matched` (avec `id` à passer tel quel au batch, `card` ou `sealed`\net `variant`), `ambiguous` (choisir parmi `candidates`), `not_found` ou `error` (remboursé), avec `confidence`, `margin`\net `reason` (`close_candidates`, `low_score`, `name_mismatch`, `shared_marketplace_id`, `no_candidate`,\n`language_not_in_catalogue`). Un nom envoyé que le meilleur candidat ne porte pas interdit `matched`. Le type de scellé\nnommé en français ou en anglais (ETB, display, demi-display, case, UPC, bundle, tripack…) restreint les candidats.\n`include=valotcg_price` sur `POST /data/v1/cards/batch` donne le prix ValoTCG de chaque carte et scellé et de chaque\nversion (`valotcg_price`, `valotcg_price_variants`), comme les synthèses (+1 crédit par élément, gratuit quand toutes ses\nversions sont `missing`).\n\n**Synchro incrémentale (Scale).** `GET /data/v1/cards/changes` et `GET /data/v1/sealed/changes` (`game`,\n`updated_after`) renvoient les cartes et scellés dont un prix renvoyé par l'API a changé après `updated_after`, du plus\nancien changement au plus récent, avec leurs cotes actuelles (1 crédit par élément, au moins 1 par appel). La première page\nliste aussi les éléments supprimés ou fusionnés (`removed`, `replaced_by`). Lisez toutes les pages, puis repassez `as_of`\nen `updated_after` : `as_of` a 5 minutes de retard, un changement peut revenir deux fois, jamais zéro. Une nouvelle date\nd'observation au même prix n'est pas un changement, ni un prix qui devient `stale` en vieillissant. `updated_after`\nremonte au plus `historyDays` du forfait.\n\n**Analyses.** Les routes `/data/v1/analysis/*` répondent prêt à afficher : identification d'une carte à partir d'un texte libre, prix ValoTCG, statut et variations sur 7, 30 et 90 jours, plus fortes hausses et baisses, comparaison, synthèse d'une édition. `valotcg_price` est un prix à afficher que notre algorithme choisit parmi les cotes, toujours en EUR : le marché US y est converti au dernier taux BCE (`fx_rate`), alors que `prices[]` garde la devise native. Son `based_on` nomme le relevé dont il est tiré (`source`, `metric`, `variant`, `market_language`, `window_days`), son `status` vaut `available`, `stale` ou `missing`, et `valotcg_price_variants[]` donne ce même prix pour chaque version de la carte. `recommended` et `reliability` portent la même sélection sous leur ancienne forme : dépréciés, toujours servis.\n\n**Pagination.** Les listes renvoient `next_cursor` ; passez-le en `cursor` pour la page suivante (`page_size` ≤ 100).\n\n**Attribution.** Une seule mention « Données : [ValoTCG](https://valotcg.com) » dans votre produit (pied de page,\npage « À propos » ou crédits) lorsqu'il montre les données à ses utilisateurs ; aucune pour un usage interne. Voir les\n[conditions de l'API](https://valotcg.com/developers/terms) ; badges « Prices by ValoTCG » et extraits HTML, Markdown\net React sur la [page attribution](https://valotcg.com/fr/developers/attribution).\n\n## English\n\n**Authentication.** Every request carries an API key: `Authorization: Bearer vd_live_…`. Keys are created in the\n[developer portal](https://valotcg.com/developers/account) and shown once. `vd_test_` and `vd_live_` are a label\nchosen at creation to separate staging from production: same data, same credits, same quotas. A key may carry an\nexpiry date (`401 api_key_expired`), a list of allowed IP addresses or CIDR blocks (`403 ip_not_allowed`) and a\nmonthly credit cap (`429 key_credit_cap_reached`). The Sandbox serves the same prices as paid plans, without graded prices\nand populations. Cardmarket and US market ids and links\n(`cardmarket_product_id`, `tcgplayer_product_id`, `cardmarket_url`, `tcgplayer_url`) are included from Growth up:\nthey are `null` on Sandbox and Starter.\n\n**Other languages.** From Growth up, the sheet `GET /data/v1/cards/{card_id}` lists the versions of the same card in\nother languages (`other_languages`), at no extra credit. One language can appear several times when the artwork was\nprinted in several sets: `POST /data/v1/cards/batch` returns their edition, number and prices. `[]` when no other version\nis known, `null` on Sandbox and Starter. Not every game is covered.\n\n**Credits.** Each plan includes monthly credits (scale below). Error responses are never billed. Once credits are\nexhausted, the API answers `429 quota_exceeded` until renewal (`resets_at`). The Sandbox reads at most 250\ndistinct cards and sealed products per month across all routes; an item already read stays available, a new one\nbeyond the cap answers `429 catalog_limit_reached`. It sends at most 100 billed requests per day (UTC): beyond that,\n`429 daily_limit_reached` until UTC midnight (`resets_at`).\n\n**Throughput.** Requests are limited per organization and per minute depending on the plan: `429 rate_limited`, retry after\n`Retry-After` seconds.\n\n**Prices.** Each source keeps its native currency: `amount` is never converted. A USD price (US market) also carries\n`amount_eur`, at the ECB rate `fx_rate` of day `fx_rate_date`, rounded to the cent like the ValoTCG price; these\nthree fields are `null` for a EUR price. `amount` is `null` (never `0`) when `status` is `missing` or `stale`. An eBay\nor GCC median is given from 1 sale: `insufficient_sample` under 3 sales (an estimate), `available` from 3.\n`observed_at` is the day the source observed the price; `computed_at` the last recompute. eBay sales are collected on\na best effort basis (`collection: best_effort`).\n\n**Variants.** `variants` lists the prints of a card priced apart, each with its own quotes (`variant`) and history\n(`/cards/{card_id}/price-history?variant=`): `default` (main print), `foil` for games pricing the finish apart (Magic, Lorcana,\nRiftbound, Dragon Ball Super…), and for Pokémon `first_edition` (1st Edition of a card also printed unlimited), `reverse`\n(reverse holo), `pokeball` and `masterball` (Poké Ball and Master Ball reverse patterns) on cards printed in them.\nCardmarket sells the 1st Edition and the patterns under the card's own product: their global Cardmarket quotes are\n`missing` (`reason: not_split_by_source`), the US market quotes each pattern product and 1st Edition printing. eBay quotes\n`default` and each Pokémon print apart: a sale whose title names the 1st Edition, reverse, Poké Ball or Master Ball of a\ncard printed in it counts for that variant, no longer for `default`. The French Cardmarket offer stays on `default`,\nexcept the 1st Edition offers of French cards (`first_edition`, `market_language: fr`). A French sealed product has its\nFrench Cardmarket offer too (`metric: low`, `market_language: fr`). A card printed only in 1st\nEdition lists `default` alone, which is that print.\n\n**Listing prices.** `GET /data/v1/cards/{card_id}/listings` (1 credit) and `include=listings` on\n`POST /data/v1/cards/batch` (+1 per card), on every plan, give the asking prices of a card's listings in EUR, source by\nsource: listing count, lowest, median and highest price. eBay (ebay.fr) counts the active listings (`scope: active`),\nwithout shipping, an auction at its current bid; Vinted (vinted.fr) the listings seen over the last 30 days\n(`scope: seen_30_days`), read by sampling (`collection: sampled`): `listing_count` is not the whole supply of the site.\nVinted drops the listings under half or over three times the card's reference price, and gives a price only from two\ndifferent sellers. These are asking prices, never sales: they enter neither `prices[]`, the ValoTCG price, price histories nor top\nmovers. A source without a listing is `missing` (amounts `null`); not every game is collected yet.\n\n**Graded prices.** `include=graded` quotes each company (`grader`), grade and CCC label apart, never mixing two\ncompanies; a Pokémon card listing `first_edition` also gets its 1st Edition quotes (`variant: first_edition`).\n`/cards/{card_id}/graded-history` gives, per UTC day, the EUR median of the eBay and GCC sales of one company, grade,\nlabel and print, with `sales_by_source` (Starter+, 3 credits).\n\n**Individual sales (Scale).** `GET /data/v1/cards/{card_id}/sales` (5 credits per page of 50): the card's eBay sales,\nnewest first: day, amount, currency, raw or graded, company, grade, print, site, country. Never the listing itself.\n\n**Id lookup and resolution.** `GET /data/v1/cards?cardmarket_product_id=…` or `?tcgplayer_product_id=…` (Growth+).\n`POST /data/v1/cards/resolve`: batch matching of up to 100 cards or sealed products (`type`), free text or printed fields\n(`name`, `number`, `set`; Starter+) or ids (`cardmarket_product_id` with `cardmarket_language_id`, `tcgplayer_product_id`;\nGrowth+), 1 credit per started lot of 25 items, `row_key` echoed. Each item is `matched` (with the batch `id`, `card` or `sealed` and the\n`variant` held), `ambiguous`, `not_found` or `error` (refunded), with `confidence`, `margin` and a `reason` when not\nmatched. `include=valotcg_price` on `POST /data/v1/cards/batch` prices every card and sealed product and each of its\nvariants as the summaries do (+1 credit per item, free when every variant is `missing`).\n\n**Incremental sync (Scale).** `GET /data/v1/cards/changes` and `/sealed/changes`: items whose prices changed after\n`updated_after`, with `removed` on the first page (1 credit per item). Read every page, then send `as_of` back as\n`updated_after`: a change may come twice, never zero times.\n\n**Analysis.** The `/data/v1/analysis/*` routes answer ready to display: card identification from free text, ValoTCG price, status and 7, 30 and 90-day changes, top rises and falls, most valuable cards or sealed products, comparison, edition overview. `valotcg_price` is a price to display that our algorithm picks among the quotes, always in EUR: the US market is converted at the latest ECB rate (`fx_rate`), while `prices[]` keeps each native currency. Its `based_on` names the observation it is taken from (`source`, `metric`, `variant`, `market_language`, `window_days`), its `status` is `available`, `stale` or `missing`, and `valotcg_price_variants[]` gives the same price for each print of the card. `recommended` and `reliability` carry the same selection in their earlier form: deprecated, still served.\n\n**Pagination.** Lists return `next_cursor`; send it back as `cursor` for the next page (`page_size` ≤ 100).\n\n**Attribution.** A single “Data: [ValoTCG](https://valotcg.com)” mention in your product (footer, “About” page or\ncredits) when it shows the data to its users; none for internal use. See the\n[API terms](https://valotcg.com/developers/terms); \"Prices by ValoTCG\" badges and HTML, Markdown and React snippets on\nthe [attribution page](https://valotcg.com/developers/attribution).\n\n## Credits · Crédits\n\n| Request · Requête | Credits |\n|---|---:|\n| `GET /data/v1/games`, `GET /data/v1/games/{game}/rarities`, `GET /developer/v1/usage`, any 4xx/5xx | 0 |\n| One read, one search page, one page of editions | 1 |\n| `POST /data/v1/cards/batch` (≤ 100 ids, raw prices) | 1 |\n| `include=graded` / `include=population` (Starter+) | +1 per card each, only when the card has data |\n| `GET /data/v1/cards/{card_id}/listings` | 1 |\n| `include=listings` on `POST /data/v1/cards/batch` | +1 per card |\n| `include=valotcg_price` on `POST /data/v1/cards/batch` | +1 per card and sealed product, only when one variant has a price |\n| `GET /data/v1/cards?cardmarket_product_id=…` or `?tcgplayer_product_id=…` (Growth+) | 1 |\n| `POST /data/v1/cards/resolve` (≤ 100 cards or sealed products; names Starter+, ids Growth+) | 1 per started lot of 25 items |\n| `GET /data/v1/cards/{card_id}/sales` (Scale, page of 50) | 5 |\n| `GET /data/v1/cards/changes`, `GET /data/v1/sealed/changes` (Scale) | 1 per item returned, at least 1 |\n| One page of price history (bounded by the plan) | 3 |\n| `GET /data/v1/cards/{card_id}/graded-history` (Starter+, bounded by the plan) | 3 |\n| `GET /data/v1/analysis/identify`, `…/cards/{id}/summary`, `…/sealed/{id}/summary` | 1 (+1 per include) |\n| `POST /data/v1/analysis/compare` (≤ 10 ids) | 1 (+1 per card include) |\n| `GET /data/v1/analysis/top-movers`, `…/top-priced`, `…/editions/{id}/overview` | 3 |\n\n## Response headers · En-têtes de réponse\n\n`X-Request-Id`, `X-Credits-Used`, `X-Credits-Remaining`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`,\n`X-RateLimit-Reset` (Unix time).\n\n## Errors · Erreurs\n\n`{\"error\": {\"code\": \"card_not_found\", \"message\": \"…\", \"request_id\": \"req_…\", \"docs_url\": \"…\"}}`\n\n| Status | Codes |\n|---|---|\n| 401 | `invalid_api_key`, `api_key_expired` |\n| 403 | `insufficient_scope`, `subscription_inactive`, `plan_feature_unavailable`, `ip_not_allowed` |\n| 404 | `game_not_found`, `card_not_found`, `sealed_not_found`, `edition_not_found`, `not_found` |\n| 422 | `invalid_request`, `invalid_cursor`, `range_exceeds_plan` |\n| 429 | `rate_limited`, `quota_exceeded`, `key_credit_cap_reached`, `catalog_limit_reached`, `daily_limit_reached` |\n| 500 · 503 | `internal_error` (not billed), `quota_unavailable` |\n\n## Changelog · Journal des versions\n\n| Version | Date | Change · Changement |\n|---|---|---|\n| 1.8.0 | 2026-12-06 | New routes: eBay sales one by one, `GET /data/v1/cards/{card_id}/sales` (Scale, 5 credits per page); `POST /data/v1/cards/resolve` (1 credit per started lot of 25 items, names Starter+, ids Growth+); price sync, `GET /data/v1/cards/changes` and `GET /data/v1/sealed/changes` (Scale, 1 credit per item). `GET /data/v1/cards` takes `cardmarket_product_id` or `tcgplayer_product_id` (Growth+). New fields: `printed_number` beside `number` on every card (the number printed on the card, without the catalogue suffix of One Piece `_p1`, `_r1` and Dragon Ball Super `_PR`, `_SPR`) and `product_language` beside `card_language` on every quote; `number` and `card_language` are unchanged. The OpenAPI document describes every schema, property, operation and parameter, lists the error codes (`x-extensible-enum`) and documents `resets_at` and `credits_remaining` on the quota errors. Batch matching: `POST /data/v1/cards/resolve` resolves cards and sealed products (`type`: `card` by default, `sealed` or `any`), takes printed fields (`name`, `number`, `set`) beside free text, a Cardmarket `cardmarket_language_id` beside `cardmarket_product_id`, the `variant` held and your `row_key`; each result adds `type`, `id` (to send as is to the batch), `sealed`, `variant`, `margin` and `reason` (`close_candidates`, `low_score`, `name_mismatch`, `shared_marketplace_id`, `no_candidate`, `language_not_in_catalogue`), and a name sent that the best candidate does not carry now gives `ambiguous`. A product type named in French or English (ETB, display, demi-display, case, UPC, bundle, tripack…) restricts the sealed candidates. `include=valotcg_price` on `POST /data/v1/cards/batch` gives `valotcg_price` and `valotcg_price_variants` of every card and sealed product, as the summaries (+1 credit per item, free when every variant is `missing`). New MCP tool `resolve_items`. Additive. · Ventes eBay une par une, résolution en lot et synchro des prix modifiés ; recherche par ID marketplace. Champs `printed_number` (numéro imprimé, sans suffixe de catalogue) à côté de `number` et `product_language` à côté de `card_language` ; OpenAPI entièrement décrit, codes d'erreur listés. Rapprochement en lot (1 crédit par lot de 25 éléments) : `POST /data/v1/cards/resolve` résout cartes et scellés (`type`), accepte les champs imprimés (`name`, `number`, `set`), l'`idLanguage` Cardmarket (`cardmarket_language_id`), la version détenue (`variant`) et votre `row_key` ; chaque résultat ajoute `type`, `id` (à passer tel quel au batch), `sealed`, `variant`, `margin` et `reason`, et un nom envoyé que le meilleur candidat ne porte pas donne `ambiguous`. Le type de scellé nommé en français ou en anglais restreint les candidats. `include=valotcg_price` sur `POST /data/v1/cards/batch` donne `valotcg_price` et `valotcg_price_variants` de chaque carte et scellé, comme les synthèses (+1 crédit par élément, gratuit quand toutes ses versions sont `missing`). Nouvel outil MCP `resolve_items`. Ajouts seulement. |\n| 1.7.0 | 2026-12-06 | The ValoTCG price, traceable and per print: `valotcg_price` on the summaries, `POST /data/v1/analysis/compare`, top movers, top priced and edition overviews gives the price our algorithm picks to display, with its `status` (`available`, `stale`, `missing`), `confidence` and `based_on` (`source`, `metric`, `variant`, `market_language`, `window_days`, `sales_count`); `valotcg_price_variants[]` on the summaries and the comparison gives it for each print of the card (foil, reverse, 1st Edition, Poké Ball, Master Ball). `recommended` and `reliability` are deprecated and still served unchanged, with the same amount. `prices[]` adds the Cardmarket 30-day average (`source: cardmarket`, `metric: avg_30d`) for cards and sealed products, and every quote carries `flags`: `divergent` marks an eBay or US market quote more than 5 times above or below the Cardmarket reference of the same print. Additive, no extra credit. · Le prix ValoTCG, traçable et par version : `valotcg_price` sur les synthèses, `POST /data/v1/analysis/compare`, les plus fortes variations, les classements et les synthèses d'édition donne le prix que notre algorithme choisit d'afficher, avec son `status` (`available`, `stale`, `missing`), sa `confidence` et son `based_on` (`source`, `metric`, `variant`, `market_language`, `window_days`, `sales_count`) ; `valotcg_price_variants[]` sur les synthèses et la comparaison le donne pour chaque version de la carte (foil, reverse, 1re édition, Poké Ball, Master Ball). `recommended` et `reliability` sont dépréciés et toujours servis à l'identique, au même montant. `prices[]` ajoute la moyenne Cardmarket sur 30 jours (`source: cardmarket`, `metric: avg_30d`) pour les cartes et les scellés, et chaque relevé porte `flags` : `divergent` signale un relevé eBay ou marché US plus de 5 fois au-dessus ou au-dessous de la référence Cardmarket de la même version. Ajouts seulement, sans crédit supplémentaire. |\n| 1.6.0 | 2026-12-04 | French sealed products: `prices[]` of `GET /data/v1/sealed/{sealed_id}/prices`, of sealed products in `POST /data/v1/cards/batch` and of `GET /data/v1/analysis/sealed/{sealed_id}/summary` now lists the cheapest French-language Cardmarket offer (`source: cardmarket`, `metric: low`, `market_language: fr`), as for French cards: `observed_at` is the day of the offer, `stale` after 35 days, `missing` while no French offer is collected. Every plan, no extra credit. Additive. · Scellés français : `prices[]` de `GET /data/v1/sealed/{sealed_id}/prices`, des scellés de `POST /data/v1/cards/batch` et de `GET /data/v1/analysis/sealed/{sealed_id}/summary` donne désormais l'offre Cardmarket la moins chère en français (`source: cardmarket`, `metric: low`, `market_language: fr`), comme pour les cartes françaises : `observed_at` est le jour du relevé, `stale` au-delà de 35 jours, `missing` tant qu'aucune offre française n'est relevée. Tous les forfaits, sans crédit supplémentaire. Ajout compatible. |\n| 1.5.1 | 2026-12-02 | Billing only: `include=graded` and `include=population` cost +1 credit per card only when the card has data, on every route and MCP tool. |\n| 1.5.0 | 2026-11-22 | Listing prices, a new source kept apart from sold prices: new route `GET /data/v1/cards/{card_id}/listings` (1 credit, every plan) and `include=listings` on `POST /data/v1/cards/batch` (+1 credit per card) give, per source, the asking prices of a card's listings in EUR: eBay listings active now (`scope: active`, with `auction_count` and `fixed_price_count`) and Vinted listings seen over the last 30 days (`scope: seen_30_days`, `collection: sampled`), each with `listing_count`, `min_amount`, `median_amount`, `max_amount`, `status` and `as_of`. They never enter `prices[]`, the recommended price, price histories or top movers. New MCP tool `get_card_listings`. Additive. · Prix des annonces, nouvelle source distincte des ventes : nouvelle route `GET /data/v1/cards/{card_id}/listings` (1 crédit, tous les forfaits) et `include=listings` sur `POST /data/v1/cards/batch` (+1 crédit par carte) donnent, par source, les prix demandés des annonces d'une carte en EUR : annonces eBay actives (`scope: active`, avec `auction_count` et `fixed_price_count`) et annonces Vinted vues sur les 30 derniers jours (`scope: seen_30_days`, `collection: sampled`), chacune avec `listing_count`, `min_amount`, `median_amount`, `max_amount`, `status` et `as_of`. Elles n'entrent jamais dans `prices[]`, le prix recommandé, les historiques ni les plus fortes variations. Nouvel outil MCP `get_card_listings`. Ajout compatible. |\n| 1.4.0 | 2026-11-22 | Population reports carry `variant` (`default`, `first_edition`, `reverse`, `pokeball`, `masterball`): Pokémon reverse holo and Poké Ball / Master Ball PSA populations are reported apart from the card's own print, never added to it. Additive. · Les populations portent `variant` (`default`, `first_edition`, `reverse`, `pokeball`, `masterball`) : les populations PSA des reverses et des versions Poké Ball / Master Ball Pokémon sont données à part de la carte, jamais ajoutées à sa population. Ajout compatible. |\n| 1.3.0 | 2026-11-17 | Graded quotes (`include=graded`): grades 8, 8.5, 9, 9.5 and 10, each half grade its own quote (a 9.5 never counts as a 9 or a 10); CCC 10 Gold Label and Black Label as `label: gold|black`, apart from the regular CCC 10; `sales_by_source` splits `sales_count` between `ebay` and `gcc` (Graded Card Center sold auctions). Sealed prices: new `gcc` source, the median of ungraded GCC sold auctions (30 days from 3 sales, else 90). Pokémon 1st Edition: new variant `first_edition` for cards also printed unlimited, in `variants`, `prices[]` (eBay sold median, US market, French Cardmarket offers of French cards; Cardmarket's global trend and low `missing`, `not_split_by_source`) and `/cards/{card_id}/price-history?variant=first_edition` (`ebay`, `us_market`, `cardmarket` with `market_language=fr`); graded quotes gain `variant` (`default` or `first_edition`), 1st Edition quotes listed apart. New route `GET /data/v1/cards/{card_id}/graded-history` (3 credits, Starter+): daily median of one grader, grade, label and print with `sales_by_source`. USD prices gain `amount_eur`, `fx_rate` and `fx_rate_date` (ECB rate, same conversion as the recommended price), `null` for EUR prices; `amount` and `currency` keep the native currency. **Change of meaning:** an eBay or GCC price and a graded quote now carry their `amount` from 1 sale, with `status: insufficient_sample` under 3 sales and `available` from 3, for every variant (a Pokémon reverse, Poké Ball or Master Ball price was `available` from 1 sale); `amount` is `null` only when `missing` or `stale`. A client that reads `amount` as reliable must check `status: available`. Otherwise additive: the grade 9 and 10 quotes keep their amounts and the default quotes and curves are unchanged; a client that only expects 9 and 10, the three former sources or the former variants must accept the new values. · Cotes gradées : notes 8, 8.5, 9, 9.5 et 10, chaque demi-note à part ; CCC 10 Gold Label et Black Label (`label`) à part du CCC 10 ; `sales_by_source` répartit les ventes entre `ebay` et `gcc`. Scellés : nouvelle source `gcc` (médiane des ventes aux enchères GCC non gradées). Pokémon Édition 1 : variante `first_edition` (cotes, historique, cotes gradées `variant`). Nouvelle route `graded-history` (3 crédits, Starter+). Prix en USD : `amount_eur`, `fx_rate` et `fx_rate_date` (taux BCE, même conversion que le prix recommandé). **Changement de sens :** une médiane eBay ou GCC et une cote gradée portent leur `amount` dès 1 vente, `insufficient_sample` sous 3 ventes et `available` à partir de 3, pour toutes les versions (une reverse, Poké Ball ou Master Ball était `available` dès 1 vente) ; `amount` ne vaut `null` que si `missing` ou `stale`. Un client qui lit `amount` comme fiable doit vérifier `status: available`. Le reste est compatible : les cotes 9 et 10 et les cotes et courbes `default` ne changent pas. |\n| 1.2.0 | 2026-11-13 | eBay sold medians of the Pokémon `reverse`, `pokeball` and `masterball` variants in `prices[]` and `/cards/{card_id}/price-history?source=ebay&variant=`. Additive; the `default` eBay median no longer counts the sales of those prints. · Médianes eBay des variantes Pokémon `reverse`, `pokeball` et `masterball` dans `prices[]` et l'historique `source=ebay&variant=`. Ajout compatible ; la médiane eBay `default` ne compte plus les ventes de ces versions. |\n| 1.1.0 | 2026-11-13 | Pokémon price variants `reverse`, `pokeball` and `masterball` in `variants`, `prices[].variant` and `/cards/{card_id}/price-history?variant=`. Additive: existing variants and quotes are unchanged. · Variantes de prix Pokémon `reverse`, `pokeball` et `masterball`. Ajout compatible : les variantes et cotes existantes ne changent pas. |\n",
     "termsOfService": "https://valotcg.com/developers/terms",
     "contact": {
       "name": "ValoTCG",
@@ -1970,8 +1970,8 @@
         "tags": [
           "Cards"
         ],
-        "summary": "Resolve names and marketplace ids to cards (1 credit per item)",
-        "description": "Up to 100 items, each a free-text name (Starter+) or a Cardmarket or US market id (Growth+): the matched card,\nthe candidates and a confidence, or `not_found`. Same engine and scores as `GET /data/v1/analysis/identify`.",
+        "summary": "Resolve references to cards and sealed products (1 credit per 25 items)",
+        "description": "Up to 100 items, each a free text or printed fields (name, number, set; Starter+) or a Cardmarket or US market\nid (Growth+), for a card, a sealed product or either: the match with its batch id and variant, the candidates, a\nconfidence and a margin, or the reason it is not a match. Same engine and scores as\n`GET /data/v1/analysis/identify`.",
         "operationId": "resolve_cards_data_v1_cards_resolve_post",
         "requestBody": {
           "content": {
@@ -1983,14 +1983,35 @@
                 "game": "pokemon",
                 "items": [
                   {
+                    "row_key": "row-1",
                     "query": "dracaufeu ex 199 151",
                     "language": "fr"
                   },
                   {
-                    "cardmarket_product_id": 733794
+                    "row_key": "row-2",
+                    "name": "Dracaufeu-ex",
+                    "number": "199",
+                    "set": "MEW",
+                    "language": "fr",
+                    "variant": "default"
                   },
                   {
-                    "query": "zzz unknown card"
+                    "row_key": "row-3",
+                    "cardmarket_product_id": 733794,
+                    "cardmarket_language_id": 2
+                  },
+                  {
+                    "row_key": "row-4",
+                    "type": "sealed",
+                    "name": "Coffret Dresseur d'Élite 151",
+                    "language": "fr"
+                  },
+                  {
+                    "row_key": "row-5",
+                    "name": "Qwyxtrelmo",
+                    "number": "999",
+                    "set": "MEW",
+                    "language": "fr"
                   }
                 ]
               }
@@ -2010,7 +2031,11 @@
                   "items": [
                     {
                       "index": 0,
+                      "row_key": "row-1",
                       "status": "matched",
+                      "reason": null,
+                      "type": "card",
+                      "id": "28246",
                       "card": {
                         "card_id": 28246,
                         "game": "pokemon",
@@ -2018,7 +2043,7 @@
                         "name_en": "Charizard ex",
                         "number": "199",
                         "printed_number": "199",
-                        "rarity": "Illustration spéciale rare",
+                        "rarity": "Special Illustration Rare",
                         "rarity_code": "special_illustration_rare",
                         "language": "fr",
                         "edition": {
@@ -2034,9 +2059,13 @@
                         "cardmarket_product_id": 733794,
                         "tcgplayer_product_id": 517045
                       },
+                      "sealed": null,
+                      "variant": "default",
                       "confidence": 0.95,
+                      "margin": 0.3,
                       "candidates": [
                         {
+                          "type": "card",
                           "card": {
                             "card_id": 28246,
                             "game": "pokemon",
@@ -2044,7 +2073,7 @@
                             "name_en": "Charizard ex",
                             "number": "199",
                             "printed_number": "199",
-                            "rarity": "Illustration spéciale rare",
+                            "rarity": "Special Illustration Rare",
                             "rarity_code": "special_illustration_rare",
                             "language": "fr",
                             "edition": {
@@ -2060,10 +2089,78 @@
                             "cardmarket_product_id": 733794,
                             "tcgplayer_product_id": 517045
                           },
+                          "sealed": null,
                           "score": 0.95,
                           "matched_on": [
                             "number",
                             "name",
+                            "edition",
+                            "language"
+                          ]
+                        },
+                        {
+                          "type": "card",
+                          "card": {
+                            "card_id": 14936,
+                            "game": "pokemon",
+                            "name": "Super rappel",
+                            "name_en": "Super Scoop Up",
+                            "number": "151",
+                            "printed_number": "151",
+                            "rarity": "Peu Commune",
+                            "rarity_code": "uncommon",
+                            "language": "fr",
+                            "edition": {
+                              "id": 255,
+                              "name": "Expedition",
+                              "code": "EX",
+                              "release_date": "2002-09-15"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/ecard/ecard1/tcg89635-cm275026-fr-14936-super-rappel.webp",
+                            "variants": [
+                              "default",
+                              "reverse"
+                            ],
+                            "cardmarket_product_id": 275026,
+                            "tcgplayer_product_id": 89635
+                          },
+                          "sealed": null,
+                          "score": 0.65,
+                          "matched_on": [
+                            "number",
+                            "edition",
+                            "language"
+                          ]
+                        },
+                        {
+                          "type": "card",
+                          "card": {
+                            "card_id": 28197,
+                            "game": "pokemon",
+                            "name": "Mew-ex",
+                            "name_en": "Mew ex",
+                            "number": "151",
+                            "printed_number": "151",
+                            "rarity": "Double rare",
+                            "rarity_code": "double_rare",
+                            "language": "fr",
+                            "edition": {
+                              "id": 358,
+                              "name": "151",
+                              "code": "MEW",
+                              "release_date": "2023-09-22"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/sv/sv03.5/tcg516566-cm733746-fr-28197-mew-ex.webp",
+                            "variants": [
+                              "default"
+                            ],
+                            "cardmarket_product_id": 733746,
+                            "tcgplayer_product_id": 516566
+                          },
+                          "sealed": null,
+                          "score": 0.65,
+                          "matched_on": [
+                            "number",
                             "edition",
                             "language"
                           ]
@@ -2072,7 +2169,11 @@
                     },
                     {
                       "index": 1,
+                      "row_key": "row-2",
                       "status": "matched",
+                      "reason": null,
+                      "type": "card",
+                      "id": "28246",
                       "card": {
                         "card_id": 28246,
                         "game": "pokemon",
@@ -2080,7 +2181,7 @@
                         "name_en": "Charizard ex",
                         "number": "199",
                         "printed_number": "199",
-                        "rarity": "Illustration spéciale rare",
+                        "rarity": "Special Illustration Rare",
                         "rarity_code": "special_illustration_rare",
                         "language": "fr",
                         "edition": {
@@ -2096,9 +2197,13 @@
                         "cardmarket_product_id": 733794,
                         "tcgplayer_product_id": 517045
                       },
-                      "confidence": 1.0,
+                      "sealed": null,
+                      "variant": "default",
+                      "confidence": 0.95,
+                      "margin": 0.4,
                       "candidates": [
                         {
+                          "type": "card",
                           "card": {
                             "card_id": 28246,
                             "game": "pokemon",
@@ -2106,7 +2211,7 @@
                             "name_en": "Charizard ex",
                             "number": "199",
                             "printed_number": "199",
-                            "rarity": "Illustration spéciale rare",
+                            "rarity": "Special Illustration Rare",
                             "rarity_code": "special_illustration_rare",
                             "language": "fr",
                             "edition": {
@@ -2122,6 +2227,144 @@
                             "cardmarket_product_id": 733794,
                             "tcgplayer_product_id": 517045
                           },
+                          "sealed": null,
+                          "score": 0.95,
+                          "matched_on": [
+                            "number",
+                            "name",
+                            "edition",
+                            "language"
+                          ]
+                        },
+                        {
+                          "type": "card",
+                          "card": {
+                            "card_id": 28229,
+                            "game": "pokemon",
+                            "name": "Dracaufeu-ex",
+                            "name_en": "Charizard ex",
+                            "number": "183",
+                            "printed_number": "183",
+                            "rarity": "Ultra Rare",
+                            "rarity_code": "ultra_rare",
+                            "language": "fr",
+                            "edition": {
+                              "id": 358,
+                              "name": "151",
+                              "code": "MEW",
+                              "release_date": "2023-09-22"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/sv/sv03.5/tcg517017-cm733778-fr-28229-dracaufeu-ex.webp",
+                            "variants": [
+                              "default"
+                            ],
+                            "cardmarket_product_id": 733778,
+                            "tcgplayer_product_id": 517017
+                          },
+                          "sealed": null,
+                          "score": 0.55,
+                          "matched_on": [
+                            "name",
+                            "edition",
+                            "language"
+                          ]
+                        },
+                        {
+                          "type": "card",
+                          "card": {
+                            "card_id": 28260,
+                            "game": "pokemon",
+                            "name": "Dracaufeu-ex",
+                            "name_en": "Charizard ex",
+                            "number": "6",
+                            "printed_number": "6",
+                            "rarity": "Double Rare",
+                            "rarity_code": "double_rare",
+                            "language": "fr",
+                            "edition": {
+                              "id": 358,
+                              "name": "151",
+                              "code": "MEW",
+                              "release_date": "2023-09-22"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/sv/sv03.5/tcg502558-cm733601-fr-28260-dracaufeu-ex.webp",
+                            "variants": [
+                              "default"
+                            ],
+                            "cardmarket_product_id": 733601,
+                            "tcgplayer_product_id": 502558
+                          },
+                          "sealed": null,
+                          "score": 0.55,
+                          "matched_on": [
+                            "name",
+                            "edition",
+                            "language"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "index": 2,
+                      "row_key": "row-3",
+                      "status": "matched",
+                      "reason": null,
+                      "type": "card",
+                      "id": "28246",
+                      "card": {
+                        "card_id": 28246,
+                        "game": "pokemon",
+                        "name": "Dracaufeu-ex",
+                        "name_en": "Charizard ex",
+                        "number": "199",
+                        "printed_number": "199",
+                        "rarity": "Special Illustration Rare",
+                        "rarity_code": "special_illustration_rare",
+                        "language": "fr",
+                        "edition": {
+                          "id": 358,
+                          "name": "151",
+                          "code": "MEW",
+                          "release_date": "2023-09-22"
+                        },
+                        "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/sv/sv03.5/tcg517045-cm733794-fr-28246-dracaufeu-ex.webp",
+                        "variants": [
+                          "default"
+                        ],
+                        "cardmarket_product_id": 733794,
+                        "tcgplayer_product_id": 517045
+                      },
+                      "sealed": null,
+                      "variant": "default",
+                      "confidence": 1.0,
+                      "margin": 1.0,
+                      "candidates": [
+                        {
+                          "type": "card",
+                          "card": {
+                            "card_id": 28246,
+                            "game": "pokemon",
+                            "name": "Dracaufeu-ex",
+                            "name_en": "Charizard ex",
+                            "number": "199",
+                            "printed_number": "199",
+                            "rarity": "Special Illustration Rare",
+                            "rarity_code": "special_illustration_rare",
+                            "language": "fr",
+                            "edition": {
+                              "id": 358,
+                              "name": "151",
+                              "code": "MEW",
+                              "release_date": "2023-09-22"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/cards/sv/sv03.5/tcg517045-cm733794-fr-28246-dracaufeu-ex.webp",
+                            "variants": [
+                              "default"
+                            ],
+                            "cardmarket_product_id": 733794,
+                            "tcgplayer_product_id": 517045
+                          },
+                          "sealed": null,
                           "score": 1.0,
                           "matched_on": [
                             "cardmarket_product_id"
@@ -2130,10 +2373,143 @@
                       ]
                     },
                     {
-                      "index": 2,
-                      "status": "not_found",
+                      "index": 3,
+                      "row_key": "row-4",
+                      "status": "matched",
+                      "reason": null,
+                      "type": "sealed",
+                      "id": "sealed:1078",
                       "card": null,
+                      "sealed": {
+                        "sealed_id": 1078,
+                        "game": "pokemon",
+                        "name": "ETB Écarlate et Violet 151",
+                        "product_type": "etb",
+                        "language": "fr",
+                        "edition": {
+                          "id": 358,
+                          "name": "151",
+                          "code": "MEW",
+                          "release_date": "2023-09-22"
+                        },
+                        "release_date": "2023-09-22",
+                        "msrp": {
+                          "amount": 59.99,
+                          "currency": "EUR",
+                          "source": "estimated"
+                        },
+                        "image_url": "https://cdn.valotcg.com/pokemon/fr/sealed_items/ecarlate-et-violet/Scarlet%20%26%20Violet%20151%20Elite%20Trainer%20Box%20%28Pok%C3%A9mon%20Center%29.png",
+                        "slug": "coffret-dresseur-delite-ecarlate-et-violet-151",
+                        "cardmarket_product_id": 719691,
+                        "tcgplayer_product_id": null
+                      },
+                      "variant": "default",
+                      "confidence": 0.75,
+                      "margin": 0.6,
+                      "candidates": [
+                        {
+                          "type": "sealed",
+                          "card": null,
+                          "sealed": {
+                            "sealed_id": 1078,
+                            "game": "pokemon",
+                            "name": "ETB Écarlate et Violet 151",
+                            "product_type": "etb",
+                            "language": "fr",
+                            "edition": {
+                              "id": 358,
+                              "name": "151",
+                              "code": "MEW",
+                              "release_date": "2023-09-22"
+                            },
+                            "release_date": "2023-09-22",
+                            "msrp": {
+                              "amount": 59.99,
+                              "currency": "EUR",
+                              "source": "estimated"
+                            },
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/sealed_items/ecarlate-et-violet/Scarlet%20%26%20Violet%20151%20Elite%20Trainer%20Box%20%28Pok%C3%A9mon%20Center%29.png",
+                            "slug": "coffret-dresseur-delite-ecarlate-et-violet-151",
+                            "cardmarket_product_id": 719691,
+                            "tcgplayer_product_id": null
+                          },
+                          "score": 0.75,
+                          "matched_on": [
+                            "name",
+                            "language",
+                            "product_type"
+                          ]
+                        },
+                        {
+                          "type": "sealed",
+                          "card": null,
+                          "sealed": {
+                            "sealed_id": 24135,
+                            "game": "pokemon",
+                            "name": "Coffret Dresseur d'Élite Pokémon Center de Nuit Noire",
+                            "product_type": "etb",
+                            "language": "fr",
+                            "edition": {
+                              "id": 11688,
+                              "name": "Nuit Noire",
+                              "code": "ME05",
+                              "release_date": "2026-07-17"
+                            },
+                            "release_date": "2026-07-17",
+                            "msrp": null,
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/sealed_items/mega-evolution/nuit-noire-885543.webp",
+                            "slug": "nuit-noire-885543",
+                            "cardmarket_product_id": 885543,
+                            "tcgplayer_product_id": null
+                          },
+                          "score": 0.15,
+                          "matched_on": [
+                            "language",
+                            "product_type"
+                          ]
+                        },
+                        {
+                          "type": "sealed",
+                          "card": null,
+                          "sealed": {
+                            "sealed_id": 24380,
+                            "game": "pokemon",
+                            "name": "Coffret Dresseur d'Élite Pokémon Center de 30e Anniversaire",
+                            "product_type": "etb",
+                            "language": "fr",
+                            "edition": {
+                              "id": 11964,
+                              "name": "30e Anniversaire",
+                              "code": "30C",
+                              "release_date": "2026-09-16"
+                            },
+                            "release_date": "2026-09-16",
+                            "msrp": null,
+                            "image_url": "https://cdn.valotcg.com/pokemon/fr/sealed_items/mega-evolution/30e-anniversaire-895552.webp",
+                            "slug": "30e-anniversaire-895552",
+                            "cardmarket_product_id": 895552,
+                            "tcgplayer_product_id": null
+                          },
+                          "score": 0.15,
+                          "matched_on": [
+                            "language",
+                            "product_type"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "index": 4,
+                      "row_key": "row-5",
+                      "status": "not_found",
+                      "reason": "no_candidate",
+                      "type": null,
+                      "id": null,
+                      "card": null,
+                      "sealed": null,
+                      "variant": null,
                       "confidence": null,
+                      "margin": null,
                       "candidates": []
                     }
                   ]
@@ -4968,8 +5344,8 @@
         "tags": [
           "Cards"
         ],
-        "summary": "Batch prices for cards and sealed products (1 credit per 100, +1 per card include)",
-        "description": "Sheets and current prices of up to 100 cards and sealed products in one call, in the order sent; an unknown id\nanswers `not_found` without failing the batch. 1 credit per call, +1 per card and per include that returns data.",
+        "summary": "Batch prices for cards and sealed products (1 credit per 100, +1 per item and include)",
+        "description": "Sheets and current prices of up to 100 cards and sealed products in one call, in the order sent; an unknown id\nanswers `not_found` without failing the batch. 1 credit per call, +1 per item and per include that returns data;\n`valotcg_price` applies to cards and sealed products, the other includes to cards.",
         "operationId": "batch_prices_data_v1_cards_batch_post",
         "requestBody": {
           "content": {
@@ -4981,6 +5357,9 @@
                 "ids": [
                   "28246",
                   "sealed:1078"
+                ],
+                "include": [
+                  "valotcg_price"
                 ]
               }
             }
@@ -5156,7 +5535,48 @@
                         }
                       ],
                       "graded": null,
-                      "population": null
+                      "population": null,
+                      "listings": null,
+                      "valotcg_price": {
+                        "variant": "default",
+                        "amount": 275.83,
+                        "currency": "EUR",
+                        "status": "available",
+                        "reason": null,
+                        "confidence": "high",
+                        "observed_at": "2026-11-15",
+                        "based_on": {
+                          "source": "ebay",
+                          "metric": "sold_median_raw",
+                          "variant": "default",
+                          "market_language": "fr",
+                          "window_days": 30,
+                          "sales_count": 13
+                        },
+                        "fx_rate": null,
+                        "fx_rate_date": null
+                      },
+                      "valotcg_price_variants": [
+                        {
+                          "variant": "default",
+                          "amount": 275.83,
+                          "currency": "EUR",
+                          "status": "available",
+                          "reason": null,
+                          "confidence": "high",
+                          "observed_at": "2026-11-15",
+                          "based_on": {
+                            "source": "ebay",
+                            "metric": "sold_median_raw",
+                            "variant": "default",
+                            "market_language": "fr",
+                            "window_days": 30,
+                            "sales_count": 13
+                          },
+                          "fx_rate": null,
+                          "fx_rate_date": null
+                        }
+                      ]
                     },
                     {
                       "id": "sealed:1078",
@@ -5304,7 +5724,48 @@
                         }
                       ],
                       "graded": null,
-                      "population": null
+                      "population": null,
+                      "listings": null,
+                      "valotcg_price": {
+                        "variant": "default",
+                        "amount": 363.85,
+                        "currency": "EUR",
+                        "status": "available",
+                        "reason": null,
+                        "confidence": "high",
+                        "observed_at": "2026-11-15",
+                        "based_on": {
+                          "source": "ebay",
+                          "metric": "sold_median_raw",
+                          "variant": "default",
+                          "market_language": "fr",
+                          "window_days": 30,
+                          "sales_count": 3
+                        },
+                        "fx_rate": null,
+                        "fx_rate_date": null
+                      },
+                      "valotcg_price_variants": [
+                        {
+                          "variant": "default",
+                          "amount": 363.85,
+                          "currency": "EUR",
+                          "status": "available",
+                          "reason": null,
+                          "confidence": "high",
+                          "observed_at": "2026-11-15",
+                          "based_on": {
+                            "source": "ebay",
+                            "metric": "sold_median_raw",
+                            "variant": "default",
+                            "market_language": "fr",
+                            "window_days": 30,
+                            "sales_count": 3
+                          },
+                          "fx_rate": null,
+                          "fx_rate_date": null
+                        }
+                      ]
                     }
                   ]
                 }
@@ -9499,7 +9960,7 @@
         "tags": [
           "Analysis"
         ],
-        "summary": "Recommended price, reliability and changes of a card (1 credit, +1 per include)",
+        "summary": "ValoTCG price, status and changes of a card (1 credit, +1 per include)",
         "description": "Everything to display for a card in one call: its sheet, the ValoTCG price of each variant (`valotcg_price`,\n`valotcg_price_variants`) with its status, its confidence and the observation it comes from, the changes over 7,\n30 and 90 days and every quote of `/prices`. 1 credit, +1 per include that returns data.",
         "operationId": "card_price_summary_data_v1_analysis_cards__card_id__summary_get",
         "security": [
@@ -10099,7 +10560,7 @@
         "tags": [
           "Analysis"
         ],
-        "summary": "Recommended price, reliability and changes of a sealed product (1 credit)",
+        "summary": "ValoTCG price, status and changes of a sealed product (1 credit)",
         "description": "Everything to display for a sealed product in one call: its sheet, its ValoTCG price (`valotcg_price`) with its\nstatus, its confidence and the observation it comes from, the changes over 7, 30 and 90 days and every quote of\n`/prices`. 1 credit.",
         "operationId": "sealed_price_summary_data_v1_analysis_sealed__sealed_id__summary_get",
         "security": [
@@ -11566,11 +12027,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "`true`: only the moves the recommended price backs: that price is not of `low` confidence, the market of the move quotes the card within x2 of it (the US market for English and Japanese prints only), a Cardmarket trend is within x2 of its 30-day average, no other market moved the other way, and a price doubled or halved is measured by two markets. Fewer items when fewer moves qualify.",
+              "description": "`true`: only the moves the ValoTCG price backs: that price is not of `low` confidence, the market of the move quotes the card within x2 of it (the US market for English and Japanese prints only), a Cardmarket trend is within x2 of its 30-day average, no other market moved the other way, and a price doubled or halved is measured by two markets. Fewer items when fewer moves qualify.",
               "default": false,
               "title": "Reliable"
             },
-            "description": "`true`: only the moves the recommended price backs: that price is not of `low` confidence, the market of the move quotes the card within x2 of it (the US market for English and Japanese prints only), a Cardmarket trend is within x2 of its 30-day average, no other market moved the other way, and a price doubled or halved is measured by two markets. Fewer items when fewer moves qualify.",
+            "description": "`true`: only the moves the ValoTCG price backs: that price is not of `low` confidence, the market of the move quotes the card within x2 of it (the US market for English and Japanese prints only), a Cardmarket trend is within x2 of its 30-day average, no other market moved the other way, and a price doubled or halved is measured by two markets. Fewer items when fewer moves qualify.",
             "example": true
           }
         ],
@@ -12086,7 +12547,7 @@
           "Analysis"
         ],
         "summary": "Most valuable cards or sealed products of a game, an edition or a language (3 credits)",
-        "description": "Ranked by `recommended.amount`, the price the ValoTCG app shows (EUR), across the whole catalogue of the game,\nevery edition and language unless filtered.",
+        "description": "Ranked by `valotcg_price.amount`, the ValoTCG price (EUR), across the whole catalogue of the game,\nevery edition and language unless filtered.",
         "operationId": "read_top_priced_data_v1_analysis_top_priced_get",
         "security": [
           {
@@ -13756,6 +14217,32 @@
             ],
             "title": "Listings",
             "description": "Cards with `include=listings` only: as `GET /data/v1/cards/{card_id}/listings`."
+          },
+          "valotcg_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValotcgPrice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `include=valotcg_price` only: ValoTCG price of the main printing (`default` variant), as `valotcg_price` of `GET /data/v1/analysis/cards/{card_id}/summary` or `/analysis/sealed/{sealed_id}/summary`."
+          },
+          "valotcg_price_variants": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValotcgPrice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valotcg Price Variants",
+            "description": "With `include=valotcg_price` only: ValoTCG price of every variant the product lists in `variants`, `default` first (a single entry for a sealed product), as on the analysis summaries."
           }
         },
         "type": "object",
@@ -13792,12 +14279,13 @@
               "enum": [
                 "graded",
                 "population",
-                "listings"
+                "listings",
+                "valotcg_price"
               ]
             },
             "type": "array",
             "title": "Include",
-            "description": "Extra card blocks, +1 credit per card each: `graded` and `population` (Starter+, free for a card without data), `listings` (eBay and Vinted asking prices, every plan)."
+            "description": "Extra blocks, +1 credit per item each: `graded` and `population` (cards, Starter+, free for a card without data), `listings` (cards, eBay and Vinted asking prices, every plan), `valotcg_price` (cards and sealed products, every plan: the ValoTCG price of each variant, as on the analysis summaries; free when every variant is `missing`)."
           }
         },
         "type": "object",
@@ -14138,7 +14626,7 @@
             },
             "type": "array",
             "title": "Listings",
-            "description": "Asking prices of the card's listings, `ebay` then `vinted`, each source always present (`status: missing` without a listing). Never sold prices: they enter neither `prices`, the recommended price, price histories nor top movers."
+            "description": "Asking prices of the card's listings, `ebay` then `vinted`, each source always present (`status: missing` without a listing). Never sold prices: they enter neither `prices`, the ValoTCG price, price histories nor top movers."
           }
         },
         "type": "object",
@@ -14813,7 +15301,7 @@
           "cards_priced": {
             "type": "integer",
             "title": "Cards Priced",
-            "description": "Cards of the edition with a recommended price."
+            "description": "Cards of the edition with a ValoTCG price."
           },
           "coverage": {
             "$ref": "#/components/schemas/schemas__analysis__SourceCoverage",
@@ -14825,7 +15313,7 @@
             },
             "type": "array",
             "title": "Chase Cards",
-            "description": "Up to 10 most valuable cards, by recommended price."
+            "description": "Up to 10 most valuable cards, by ValoTCG price."
           },
           "sealed": {
             "items": {
@@ -16284,7 +16772,7 @@
               }
             ],
             "title": "Amount Eur",
-            "description": "`USD` prices only: `amount` converted to EUR at `fx_rate`, rounded to the cent, as the US market recommended price of `/analysis/cards/{card_id}/summary`; `null` for EUR prices and whenever `amount` is `null`."
+            "description": "`USD` prices only: `amount` converted to EUR at `fx_rate`, rounded to the cent, as the US market ValoTCG price (`valotcg_price`) of `/analysis/cards/{card_id}/summary`; `null` for EUR prices and whenever `amount` is `null`."
           },
           "fx_rate": {
             "anyOf": [
@@ -16768,7 +17256,7 @@
               }
             ],
             "title": "Amount",
-            "description": "The price the ValoTCG app displays, in EUR; `null` when no source qualifies."
+            "description": "The ValoTCG price, in EUR, picked by our algorithm among the quotes; `null` when no source qualifies."
           },
           "currency": {
             "type": "string",
@@ -16920,14 +17408,42 @@
       },
       "ResolveCandidate": {
         "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "sealed"
+            ],
+            "title": "Type",
+            "description": "Which of `card` and `sealed` is filled.",
+            "default": "card"
+          },
           "card": {
-            "$ref": "#/components/schemas/CardSummary",
-            "description": "The candidate card."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The candidate card; `null` for a sealed product."
+          },
+          "sealed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The candidate sealed product; `null` for a card."
           },
           "score": {
             "type": "number",
             "title": "Score",
-            "description": "0 to 1. A marketplace id scores 1. Free text: number 0.4, name similarity 0.3, edition 0.15, language 0.1, variant 0.05."
+            "description": "0 to 1. A marketplace id scores 1. Cards: number 0.4, name similarity 0.3, edition 0.15, language 0.1, variant 0.05. Sealed products: name similarity 0.6, edition 0.25, language 0.15."
           },
           "matched_on": {
             "items": {
@@ -16938,26 +17454,50 @@
                 "edition",
                 "language",
                 "variant",
+                "product_type",
                 "cardmarket_product_id",
                 "tcgplayer_product_id"
               ]
             },
             "type": "array",
             "title": "Matched On",
-            "description": "Signals the card matched."
+            "description": "Signals the candidate matched; `product_type`: the product type the text names (ETB, display, case…), which restricts the sealed candidates."
           }
         },
         "type": "object",
         "required": [
-          "card",
           "score",
           "matched_on"
         ],
         "title": "ResolveCandidate",
-        "description": "A card that may be the one referenced, with its score."
+        "description": "A card or sealed product that may be the one referenced, with its score."
       },
       "ResolveItem": {
         "properties": {
+          "row_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Key",
+            "description": "Your own key for the line (SKU, row number), echoed back as is."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "sealed",
+              "any"
+            ],
+            "title": "Type",
+            "description": "What the reference is: `card` (default), `sealed`, or `any` when unknown (cards and sealed products compete, best score first).",
+            "default": "card"
+          },
           "query": {
             "anyOf": [
               {
@@ -16972,6 +17512,48 @@
             "title": "Query",
             "description": "Free text: name, number and edition in any order, e.g. \"dracaufeu 199 151 fr\" (Starter+)."
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Printed fields mode (Starter+): the card or product name as printed, in any language. A match must agree with it: a candidate found without its name stays `ambiguous` (`name_mismatch`)."
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number",
+            "description": "Printed fields mode: collector number, e.g. `199/165`, `025` or `OP05-119`. Cards only."
+          },
+          "set": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set",
+            "description": "Printed fields mode: edition code or name, e.g. `MEW`, `OP05` or `151`. Restricts the candidates to the matching editions when one matches."
+          },
           "cardmarket_product_id": {
             "anyOf": [
               {
@@ -16985,6 +17567,20 @@
             ],
             "title": "Cardmarket Product Id",
             "description": "Cardmarket idProduct (Growth+)."
+          },
+          "cardmarket_language_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 15.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cardmarket Language Id",
+            "description": "Cardmarket idLanguage of the line, with `cardmarket_product_id`: 1 English, 2 French, 3 German, 4 Spanish, 5 Italian, 6 Chinese, 7 Japanese, 8 Portuguese. Same effect as `language`; other values answer `not_found` (`language_not_in_catalogue`)."
           },
           "tcgplayer_product_id": {
             "anyOf": [
@@ -17032,12 +17628,32 @@
               }
             ],
             "title": "Language",
-            "description": "Only cards printed in this language."
+            "description": "Only items printed in this language."
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "foil",
+                  "first_edition",
+                  "reverse",
+                  "pokeball",
+                  "masterball"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant",
+            "description": "Printing held (`foil`, `reverse`, `first_edition`…), e.g. from Cardmarket's isFoil, isReverseHolo or isFirstEd. Echoed in the result's `variant` when the matched card lists it."
           }
         },
         "type": "object",
         "title": "ResolveItem",
-        "description": "One reference to resolve: a free text or a marketplace product id."
+        "description": "One reference to resolve, in one of three modes: free text (`query`), printed fields (`name`, `number`, `set`)\nor a marketplace product id."
       },
       "ResolveRequest": {
         "properties": {
@@ -17049,7 +17665,7 @@
             "maxItems": 100,
             "minItems": 1,
             "title": "Items",
-            "description": "1 to 100 items, 1 credit each."
+            "description": "1 to 100 items, 1 credit per started lot of 25."
           },
           "game": {
             "anyOf": [
@@ -17069,7 +17685,7 @@
           "items"
         ],
         "title": "ResolveRequest",
-        "description": "References to resolve to cards in one call."
+        "description": "References to resolve to cards and sealed products in one call."
       },
       "ResolveResponse": {
         "properties": {
@@ -17096,6 +17712,18 @@
             "title": "Index",
             "description": "Position of the item in the request."
           },
+          "row_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Key",
+            "description": "`row_key` of the item, as sent."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -17105,7 +17733,55 @@
               "error"
             ],
             "title": "Status",
-            "description": "`matched`: one card, `card` is set. `ambiguous`: several cards fit (a Cardmarket product shared by several languages, or free text without a clear lead); pick one of `candidates`. `not_found`: no card. `error`: the lookup timed out; its credit is refunded, send the item again."
+            "description": "`matched`: one card or sealed product, `card` or `sealed` is set. `ambiguous`: several fit, or the best one is not certain enough; pick one of `candidates` (see `reason`). `not_found`: nothing. `error`: the lookup timed out; it is not billed (a lot it empties is refunded), send the item again."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "close_candidates",
+                  "low_score",
+                  "name_mismatch",
+                  "shared_marketplace_id",
+                  "no_candidate",
+                  "language_not_in_catalogue"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why the item is not `matched`: `close_candidates` (the best leads the next by less than 0.1), `low_score` (best score under 0.55), `name_mismatch` (the best candidate does not carry the name sent), `shared_marketplace_id` (a Cardmarket product shared by several languages: send `language` or `cardmarket_language_id`), `no_candidate`, `language_not_in_catalogue` (the catalogue holds nothing of this game in that language). `null` when `matched` or `error`."
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "card",
+                  "sealed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type",
+            "description": "Type of the match; `null` unless `matched`."
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id",
+            "description": "The match as an id of `POST /data/v1/cards/batch`: the card id, or `sealed:{id}`; `null` unless `matched`."
           },
           "card": {
             "anyOf": [
@@ -17116,7 +17792,38 @@
                 "type": "null"
               }
             ],
-            "description": "The matched card; `null` unless `matched`."
+            "description": "The matched card; `null` unless a card matched."
+          },
+          "sealed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SealedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The matched sealed product; `null` unless a sealed product matched."
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "foil",
+                  "first_edition",
+                  "reverse",
+                  "pokeball",
+                  "masterball"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant",
+            "description": "Printing to price, as `variant` in `prices[]` and `valotcg_price_variants`: the item's `variant` when the matched card lists it in `variants`, `default` when none was sent; `null` when the card does not list the printing sent, or unless `matched`."
           },
           "confidence": {
             "anyOf": [
@@ -17130,13 +17837,25 @@
             "title": "Confidence",
             "description": "Score of the best candidate, 0 to 1; `null` when nothing was found."
           },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin",
+            "description": "Lead of the best candidate over the second one (its score when alone); `null` when nothing was found. A match needs 0.1 at least."
+          },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/ResolveCandidate"
             },
             "type": "array",
             "title": "Candidates",
-            "description": "Up to 5 cards, best first."
+            "description": "Up to 5 candidates, best first."
           }
         },
         "type": "object",
@@ -17727,7 +18446,7 @@
           "reliable": {
             "type": "boolean",
             "title": "Reliable",
-            "description": "`true`: only the moves the recommended price backs (`reliable` parameter).",
+            "description": "`true`: only the moves the ValoTCG price backs (`reliable` parameter).",
             "default": false
           },
           "items": {
@@ -17814,7 +18533,7 @@
           "complete": {
             "type": "boolean",
             "title": "Complete",
-            "description": "`true`: the ranking covers the whole selection. `false`: too many snapshots had a source above their recommended price; the items are the most valuable of the part read."
+            "description": "`true`: the ranking covers the whole selection. `false`: too many snapshots had a source above their ValoTCG price; the items are the most valuable of the part read."
           },
           "items": {
             "items": {
@@ -17829,7 +18548,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Cards (`kind=card`) or sealed products (`kind=sealed`) with a recommended price, most valuable first (ties by id); prices of `low` confidence are left out (an aberrant marketplace offer would top the ranking); fewer than `limit` when fewer are priced."
+            "description": "Cards (`kind=card`) or sealed products (`kind=sealed`) with a ValoTCG price, most valuable first (ties by id); prices of `low` confidence are left out (an aberrant marketplace offer would top the ranking); fewer than `limit` when fewer are priced."
           }
         },
         "type": "object",
@@ -17971,7 +18690,7 @@
               }
             ],
             "title": "Amount",
-            "description": "The price the ValoTCG app displays for this variant, in EUR; `null` only when `status` is `missing`."
+            "description": "The price to display for this variant, in EUR; `null` only when `status` is `missing`."
           },
           "currency": {
             "type": "string",
@@ -18078,7 +18797,7 @@
           "based_on"
         ],
         "title": "ValotcgPrice",
-        "description": "The ValoTCG price of one printing: the single price the ValoTCG app shows, in EUR, with its status, its confidence and the observation it comes from."
+        "description": "The ValoTCG price of one printing: the single price to display, picked by our algorithm among the quotes, in EUR, with its status, its confidence and the observation it comes from."
       },
       "schemas__analysis__SourceCoverage": {
         "properties": {
@@ -18231,7 +18950,7 @@
     },
     {
       "name": "Analysis",
-      "description": "Ready-to-display answers: identification, recommended price and changes, top movers, most valuable products, comparison, edition overview."
+      "description": "Ready-to-display answers: identification, ValoTCG price and changes, top movers, most valuable products, comparison, edition overview."
     },
     {
       "name": "Usage",

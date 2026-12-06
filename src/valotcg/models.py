@@ -20,9 +20,9 @@ class BatchRequest(BaseModel):
         min_length=1,
         title="Ids",
     )
-    include: list[Literal["graded", "population", "listings"]] | None = Field(
+    include: list[Literal["graded", "population", "listings", "valotcg_price"]] | None = Field(
         None,
-        description="Extra card blocks, +1 credit per card each: `graded` and `population` (Starter+, free for a card without data), `listings` (eBay and Vinted asking prices, every plan).",
+        description="Extra blocks, +1 credit per item each: `graded` and `population` (cards, Starter+, free for a card without data), `listings` (cards, eBay and Vinted asking prices, every plan), `valotcg_price` (cards and sealed products, every plan: the ValoTCG price of each variant, as on the analysis summaries; free when every variant is `missing`).",
         title="Include",
     )
 
@@ -559,7 +559,7 @@ class PriceQuote(BaseModel):
     )
     amount_eur: float | None = Field(
         None,
-        description="`USD` prices only: `amount` converted to EUR at `fx_rate`, rounded to the cent, as the US market recommended price of `/analysis/cards/{card_id}/summary`; `null` for EUR prices and whenever `amount` is `null`.",
+        description="`USD` prices only: `amount` converted to EUR at `fx_rate`, rounded to the cent, as the US market ValoTCG price (`valotcg_price`) of `/analysis/cards/{card_id}/summary`; `null` for EUR prices and whenever `amount` is `null`.",
         title="Amount Eur",
     )
     fx_rate: float | None = Field(
@@ -665,7 +665,7 @@ class RecommendedPrice(BaseModel):
 
     amount: float | None = Field(
         ...,
-        description="The price the ValoTCG app displays, in EUR; `null` when no source qualifies.",
+        description="The ValoTCG price, in EUR, picked by our algorithm among the quotes; `null` when no source qualifies.",
         title="Amount",
     )
     currency: Literal["EUR"] | str = Field("EUR", description="Always `EUR`.", title="Currency")
@@ -708,6 +708,15 @@ class Removal(BaseModel):
     )
 
 
+class RowKey(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="Your own key for the line (SKU, row number), echoed back as is.",
+        max_length=100,
+        title="Row Key",
+    )
+
+
 class Query(RootModel[str]):
     root: str = Field(
         ...,
@@ -718,9 +727,49 @@ class Query(RootModel[str]):
     )
 
 
+class Name(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="Printed fields mode (Starter+): the card or product name as printed, in any language. A match must agree with it: a candidate found without its name stays `ambiguous` (`name_mismatch`).",
+        max_length=120,
+        min_length=2,
+        title="Name",
+    )
+
+
+class Number(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="Printed fields mode: collector number, e.g. `199/165`, `025` or `OP05-119`. Cards only.",
+        max_length=30,
+        min_length=1,
+        title="Number",
+    )
+
+
+class Set(RootModel[str]):
+    root: str = Field(
+        ...,
+        description="Printed fields mode: edition code or name, e.g. `MEW`, `OP05` or `151`. Restricts the candidates to the matching editions when one matches.",
+        max_length=120,
+        min_length=1,
+        title="Set",
+    )
+
+
 class CardmarketProductId(RootModel[int]):
     root: int = Field(
         ..., description="Cardmarket idProduct (Growth+).", ge=1, le=2147483647, title="Cardmarket Product Id"
+    )
+
+
+class CardmarketLanguageId(RootModel[int]):
+    root: int = Field(
+        ...,
+        description="Cardmarket idLanguage of the line, with `cardmarket_product_id`: 1 English, 2 French, 3 German, 4 Spanish, 5 Italian, 6 Chinese, 7 Japanese, 8 Portuguese. Same effect as `language`; other values answer `not_found` (`language_not_in_catalogue`).",
+        ge=1,
+        le=15,
+        title="Cardmarket Language Id",
     )
 
 
@@ -732,16 +781,45 @@ class TcgplayerProductId(RootModel[int]):
 
 class ResolveItem(BaseModel):
     """
-    One reference to resolve: a free text or a marketplace product id.
+    One reference to resolve, in one of three modes: free text (`query`), printed fields (`name`, `number`, `set`)
+    or a marketplace product id.
     """
 
+    row_key: RowKey | None = Field(
+        None, description="Your own key for the line (SKU, row number), echoed back as is.", title="Row Key"
+    )
+    type: Literal["card", "sealed", "any"] | str | None = Field(
+        "card",
+        description="What the reference is: `card` (default), `sealed`, or `any` when unknown (cards and sealed products compete, best score first).",
+        title="Type",
+    )
     query: Query | None = Field(
         None,
         description='Free text: name, number and edition in any order, e.g. "dracaufeu 199 151 fr" (Starter+).',
         title="Query",
     )
+    name: Name | None = Field(
+        None,
+        description="Printed fields mode (Starter+): the card or product name as printed, in any language. A match must agree with it: a candidate found without its name stays `ambiguous` (`name_mismatch`).",
+        title="Name",
+    )
+    number: Number | None = Field(
+        None,
+        description="Printed fields mode: collector number, e.g. `199/165`, `025` or `OP05-119`. Cards only.",
+        title="Number",
+    )
+    set: Set | None = Field(
+        None,
+        description="Printed fields mode: edition code or name, e.g. `MEW`, `OP05` or `151`. Restricts the candidates to the matching editions when one matches.",
+        title="Set",
+    )
     cardmarket_product_id: CardmarketProductId | None = Field(
         None, description="Cardmarket idProduct (Growth+).", title="Cardmarket Product Id"
+    )
+    cardmarket_language_id: CardmarketLanguageId | None = Field(
+        None,
+        description="Cardmarket idLanguage of the line, with `cardmarket_product_id`: 1 English, 2 French, 3 German, 4 Spanish, 5 Italian, 6 Chinese, 7 Japanese, 8 Portuguese. Same effect as `language`; other values answer `not_found` (`language_not_in_catalogue`).",
+        title="Cardmarket Language Id",
     )
     tcgplayer_product_id: TcgplayerProductId | None = Field(
         None, description="US market product id (Growth+).", title="US market product id"
@@ -750,17 +828,28 @@ class ResolveItem(BaseModel):
         None, description="Game slug for this item; overrides the request's `game`.", title="Game"
     )
     language: Literal["fr", "en", "ja", "zh", "de", "es", "it", "pt"] | str | None = Field(
-        None, description="Only cards printed in this language.", title="Language"
+        None, description="Only items printed in this language.", title="Language"
+    )
+    variant: Literal["default", "foil", "first_edition", "reverse", "pokeball", "masterball"] | str | None = (
+        Field(
+            None,
+            description="Printing held (`foil`, `reverse`, `first_edition`…), e.g. from Cardmarket's isFoil, isReverseHolo or isFirstEd. Echoed in the result's `variant` when the matched card lists it.",
+            title="Variant",
+        )
     )
 
 
 class ResolveRequest(BaseModel):
     """
-    References to resolve to cards in one call.
+    References to resolve to cards and sealed products in one call.
     """
 
     items: list[ResolveItem] = Field(
-        ..., description="1 to 100 items, 1 credit each.", max_length=100, min_length=1, title="Items"
+        ...,
+        description="1 to 100 items, 1 credit per started lot of 25.",
+        max_length=100,
+        min_length=1,
+        title="Items",
     )
     game: str | None = Field(
         None, description="Game slug of every item; all games when omitted.", title="Game"
@@ -959,7 +1048,7 @@ class UsageResponse(BaseModel):
 
 class ValotcgPrice(BaseModel):
     """
-    The ValoTCG price of one printing: the single price the ValoTCG app shows, in EUR, with its status, its confidence and the observation it comes from.
+    The ValoTCG price of one printing: the single price to display, picked by our algorithm among the quotes, in EUR, with its status, its confidence and the observation it comes from.
     """
 
     variant: Literal["default", "foil", "first_edition", "reverse", "pokeball", "masterball"] | str = Field(
@@ -969,7 +1058,7 @@ class ValotcgPrice(BaseModel):
     )
     amount: float | None = Field(
         ...,
-        description="The price the ValoTCG app displays for this variant, in EUR; `null` only when `status` is `missing`.",
+        description="The price to display for this variant, in EUR; `null` only when `status` is `missing`.",
         title="Amount",
     )
     currency: Literal["EUR"] | str = Field(
@@ -1123,7 +1212,7 @@ class CardListings(BaseModel):
     card_id: int = Field(..., description="Card id.", title="Card Id")
     listings: list[ListingPrices] = Field(
         ...,
-        description="Asking prices of the card's listings, `ebay` then `vinted`, each source always present (`status: missing` without a listing). Never sold prices: they enter neither `prices`, the recommended price, price histories nor top movers.",
+        description="Asking prices of the card's listings, `ebay` then `vinted`, each source always present (`status: missing` without a listing). Never sold prices: they enter neither `prices`, the ValoTCG price, price histories nor top movers.",
         title="Listings",
     )
 
@@ -1413,13 +1502,17 @@ class PricedSealed(BaseModel):
 
 class ResolveCandidate(BaseModel):
     """
-    A card that may be the one referenced, with its score.
+    A card or sealed product that may be the one referenced, with its score.
     """
 
-    card: CardSummary = Field(..., description="The candidate card.")
+    type: Literal["card", "sealed"] | str | None = Field(
+        "card", description="Which of `card` and `sealed` is filled.", title="Type"
+    )
+    card: CardSummary | None = Field(None, description="The candidate card; `null` for a sealed product.")
+    sealed: SealedSummary | None = Field(None, description="The candidate sealed product; `null` for a card.")
     score: float = Field(
         ...,
-        description="0 to 1. A marketplace id scores 1. Free text: number 0.4, name similarity 0.3, edition 0.15, language 0.1, variant 0.05.",
+        description="0 to 1. A marketplace id scores 1. Cards: number 0.4, name similarity 0.3, edition 0.15, language 0.1, variant 0.05. Sealed products: name similarity 0.6, edition 0.25, language 0.15.",
         title="Score",
     )
     matched_on: list[
@@ -1429,11 +1522,16 @@ class ResolveCandidate(BaseModel):
             "edition",
             "language",
             "variant",
+            "product_type",
             "cardmarket_product_id",
             "tcgplayer_product_id",
         ]
         | str
-    ] = Field(..., description="Signals the card matched.", title="Matched On")
+    ] = Field(
+        ...,
+        description="Signals the candidate matched; `product_type`: the product type the text names (ETB, display, case…), which restricts the sealed candidates.",
+        title="Matched On",
+    )
 
 
 class ResolveResult(BaseModel):
@@ -1442,19 +1540,59 @@ class ResolveResult(BaseModel):
     """
 
     index: int = Field(..., description="Position of the item in the request.", title="Index")
+    row_key: str | None = Field(None, description="`row_key` of the item, as sent.", title="Row Key")
     status: Literal["matched", "ambiguous", "not_found", "error"] | str = Field(
         ...,
-        description="`matched`: one card, `card` is set. `ambiguous`: several cards fit (a Cardmarket product shared by several languages, or free text without a clear lead); pick one of `candidates`. `not_found`: no card. `error`: the lookup timed out; its credit is refunded, send the item again.",
+        description="`matched`: one card or sealed product, `card` or `sealed` is set. `ambiguous`: several fit, or the best one is not certain enough; pick one of `candidates` (see `reason`). `not_found`: nothing. `error`: the lookup timed out; it is not billed (a lot it empties is refunded), send the item again.",
         title="Status",
     )
-    card: CardSummary | None = Field(None, description="The matched card; `null` unless `matched`.")
+    reason: (
+        Literal[
+            "close_candidates",
+            "low_score",
+            "name_mismatch",
+            "shared_marketplace_id",
+            "no_candidate",
+            "language_not_in_catalogue",
+        ]
+        | str
+        | None
+    ) = Field(
+        None,
+        description="Why the item is not `matched`: `close_candidates` (the best leads the next by less than 0.1), `low_score` (best score under 0.55), `name_mismatch` (the best candidate does not carry the name sent), `shared_marketplace_id` (a Cardmarket product shared by several languages: send `language` or `cardmarket_language_id`), `no_candidate`, `language_not_in_catalogue` (the catalogue holds nothing of this game in that language). `null` when `matched` or `error`.",
+        title="Reason",
+    )
+    type: Literal["card", "sealed"] | str | None = Field(
+        None, description="Type of the match; `null` unless `matched`.", title="Type"
+    )
+    id: str | None = Field(
+        None,
+        description="The match as an id of `POST /data/v1/cards/batch`: the card id, or `sealed:{id}`; `null` unless `matched`.",
+        title="Id",
+    )
+    card: CardSummary | None = Field(None, description="The matched card; `null` unless a card matched.")
+    sealed: SealedSummary | None = Field(
+        None, description="The matched sealed product; `null` unless a sealed product matched."
+    )
+    variant: Literal["default", "foil", "first_edition", "reverse", "pokeball", "masterball"] | str | None = (
+        Field(
+            None,
+            description="Printing to price, as `variant` in `prices[]` and `valotcg_price_variants`: the item's `variant` when the matched card lists it in `variants`, `default` when none was sent; `null` when the card does not list the printing sent, or unless `matched`.",
+            title="Variant",
+        )
+    )
     confidence: float | None = Field(
         None,
         description="Score of the best candidate, 0 to 1; `null` when nothing was found.",
         title="Confidence",
     )
+    margin: float | None = Field(
+        None,
+        description="Lead of the best candidate over the second one (its score when alone); `null` when nothing was found. A match needs 0.1 at least.",
+        title="Margin",
+    )
     candidates: list[ResolveCandidate] = Field(
-        ..., description="Up to 5 cards, best first.", title="Candidates"
+        ..., description="Up to 5 candidates, best first.", title="Candidates"
     )
 
 
@@ -1519,7 +1657,7 @@ class TopMovers(BaseModel):
     )
     reliable: bool | None = Field(
         False,
-        description="`true`: only the moves the recommended price backs (`reliable` parameter).",
+        description="`true`: only the moves the ValoTCG price backs (`reliable` parameter).",
         title="Reliable",
     )
     items: list[Mover] = Field(
@@ -1549,12 +1687,12 @@ class TopPriced(BaseModel):
     )
     complete: bool = Field(
         ...,
-        description="`true`: the ranking covers the whole selection. `false`: too many snapshots had a source above their recommended price; the items are the most valuable of the part read.",
+        description="`true`: the ranking covers the whole selection. `false`: too many snapshots had a source above their ValoTCG price; the items are the most valuable of the part read.",
         title="Complete",
     )
     items: list[PricedCard | PricedSealed] = Field(
         ...,
-        description="Cards (`kind=card`) or sealed products (`kind=sealed`) with a recommended price, most valuable first (ties by id); prices of `low` confidence are left out (an aberrant marketplace offer would top the ranking); fewer than `limit` when fewer are priced.",
+        description="Cards (`kind=card`) or sealed products (`kind=sealed`) with a ValoTCG price, most valuable first (ties by id); prices of `low` confidence are left out (an aberrant marketplace offer would top the ranking); fewer than `limit` when fewer are priced.",
         title="Items",
     )
 
@@ -1590,6 +1728,15 @@ class BatchItem(BaseModel):
         None,
         description="Cards with `include=listings` only: as `GET /data/v1/cards/{card_id}/listings`.",
         title="Listings",
+    )
+    valotcg_price: ValotcgPrice | None = Field(
+        None,
+        description="With `include=valotcg_price` only: ValoTCG price of the main printing (`default` variant), as `valotcg_price` of `GET /data/v1/analysis/cards/{card_id}/summary` or `/analysis/sealed/{sealed_id}/summary`.",
+    )
+    valotcg_price_variants: list[ValotcgPrice] | None = Field(
+        None,
+        description="With `include=valotcg_price` only: ValoTCG price of every variant the product lists in `variants`, `default` first (a single entry for a sealed product), as on the analysis summaries.",
+        title="Valotcg Price Variants",
     )
 
 
@@ -1688,13 +1835,13 @@ class EditionOverview(BaseModel):
 
     edition: EditionSummary = Field(..., description="The edition.")
     cards_priced: int = Field(
-        ..., description="Cards of the edition with a recommended price.", title="Cards Priced"
+        ..., description="Cards of the edition with a ValoTCG price.", title="Cards Priced"
     )
     coverage: SchemasAnalysisSourceCoverage = Field(
         ..., description="Cards of the edition priced by each source."
     )
     chase_cards: list[PricedCard] = Field(
-        ..., description="Up to 10 most valuable cards, by recommended price.", title="Chase Cards"
+        ..., description="Up to 10 most valuable cards, by ValoTCG price.", title="Chase Cards"
     )
     sealed: list[PricedSealed] = Field(
         ..., description="Up to 10 sealed products of the edition, most valuable first.", title="Sealed"

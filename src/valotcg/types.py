@@ -17,7 +17,7 @@ Condition = Literal["NM", "EX", "GD", "LP", "PL", "PO"]
 Include = Literal["graded", "population"]
 """Extra blocks billed per card (Starter plan and above)."""
 
-BatchInclude = Literal["graded", "population", "listings"]
+BatchInclude = Literal["graded", "population", "listings", "valotcg_price"]
 """Extra blocks of `cards.batch`, billed per card."""
 
 Grader = Literal["psa", "pca", "ccc", "collect_aura", "bgs", "cgc", "sgs", "tag", "pure_grading", "other"]

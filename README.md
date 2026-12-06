@@ -63,7 +63,9 @@ batch = client.cards.batch([1234, 5678, "sealed:42"])
 for item in batch.data.items:
     if item.status == "ok":
         for quote in item.prices or []:
-            if "divergent" in (quote.flags or []):  # more than 5x from the Cardmarket reference: check it first
+            if "divergent" in (
+                quote.flags or []
+            ):  # more than 5x from the Cardmarket reference: check it first
                 continue
             # amount stays in the source currency; a USD quote also carries amount_eur
             print(item.id, quote.source, quote.metric, quote.amount, quote.currency, quote.amount_eur)
@@ -74,8 +76,10 @@ for item in batch.data.items:
 ```python
 from datetime import datetime, timezone
 
-# Names or marketplace ids to cards, up to 100 items (1 credit each)
-resolved = client.cards.resolve([{"query": "dracaufeu ex 199 151", "language": "fr"}, {"cardmarket_product_id": 733794}])
+# Names, printed fields or marketplace ids to cards and sealed products, up to 100 items (1 credit per 25)
+resolved = client.cards.resolve(
+    [{"query": "dracaufeu ex 199 151", "language": "fr"}, {"cardmarket_product_id": 733794}]
+)
 for result in resolved.data.items:
     print(result.index, result.status, result.card.card_id if result.card else None)
 
@@ -172,7 +176,8 @@ Free routes (`games.list`, `games.rarities`, `usage`) may return no credit heade
 | `client.usage(product=)` | `GET /developer/v1/usage` |
 
 `from_` maps to the `from` query parameter. `include` accepts a list (`["graded", "population"]`) or a
-comma separated string; `cards.batch` also accepts `"listings"`. Price sources are `cardmarket`, `us_market` and `ebay`.
+comma separated string; `cards.batch` also accepts `"listings"` and `"valotcg_price"` (the ValoTCG price
+of each variant on every item). Price sources are `cardmarket`, `us_market` and `ebay`.
 
 ## Errors
 

@@ -185,7 +185,9 @@ def cards_resolve(
 ) -> Route[models.ResolveResponse]:
     body: dict[str, Any] = {
         "items": [
-            item.model_dump(mode="json", exclude_none=True) if isinstance(item, BaseModel) else dict(item)
+            item.model_dump(mode="json", exclude_none=True, exclude_unset=True)
+            if isinstance(item, BaseModel)
+            else dict(item)
             for item in items
         ]
     }

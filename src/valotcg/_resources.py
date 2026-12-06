@@ -160,7 +160,7 @@ class Cards(_Resource):
     ) -> Response[BatchResponse]:
         """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`.
 
-        `include`: `graded`, `population`, `listings` (+1 credit per card each).
+        `include`: `graded`, `population`, `listings`, `valotcg_price` (+1 credit per item each).
         """
         return self._client._request(_routes.cards_batch(ids, include=include))
 
@@ -270,10 +270,11 @@ class Cards(_Resource):
     def resolve(
         self, items: Sequence[ResolveItem | dict[str, Any]], *, game: str | None = None
     ) -> Response[ResolveResponse]:
-        """`POST /data/v1/cards/resolve`: up to 100 names or marketplace ids to cards (1 credit each).
+        """`POST /data/v1/cards/resolve`: up to 100 references to cards or sealed products (1 credit per 25).
 
-        Each item carries `query` (Starter plan and above), `cardmarket_product_id` or `tcgplayer_product_id`
-        (Growth plan and above), and optionally `game` and `language`.
+        Each item carries `query` or the printed `name`, `number` and `set` (Starter plan and above), or
+        `cardmarket_product_id` or `tcgplayer_product_id` (Growth plan and above), and optionally `type`
+        (`card`, `sealed`, `any`), `game`, `language`, `variant` and `row_key`, echoed back.
         """
         return self._client._request(_routes.cards_resolve(items, game=game))
 
@@ -558,7 +559,7 @@ class AsyncCards(_AsyncResource):
     ) -> Response[BatchResponse]:
         """`POST /data/v1/cards/batch`: prices of up to 100 ids; sealed ids are written `"sealed:1234"`.
 
-        `include`: `graded`, `population`, `listings` (+1 credit per card each).
+        `include`: `graded`, `population`, `listings`, `valotcg_price` (+1 credit per item each).
         """
         return await self._client._request(_routes.cards_batch(ids, include=include))
 
@@ -668,10 +669,11 @@ class AsyncCards(_AsyncResource):
     async def resolve(
         self, items: Sequence[ResolveItem | dict[str, Any]], *, game: str | None = None
     ) -> Response[ResolveResponse]:
-        """`POST /data/v1/cards/resolve`: up to 100 names or marketplace ids to cards (1 credit each).
+        """`POST /data/v1/cards/resolve`: up to 100 references to cards or sealed products (1 credit per 25).
 
-        Each item carries `query` (Starter plan and above), `cardmarket_product_id` or `tcgplayer_product_id`
-        (Growth plan and above), and optionally `game` and `language`.
+        Each item carries `query` or the printed `name`, `number` and `set` (Starter plan and above), or
+        `cardmarket_product_id` or `tcgplayer_product_id` (Growth plan and above), and optionally `type`
+        (`card`, `sealed`, `any`), `game`, `language`, `variant` and `row_key`, echoed back.
         """
         return await self._client._request(_routes.cards_resolve(items, game=game))
 
